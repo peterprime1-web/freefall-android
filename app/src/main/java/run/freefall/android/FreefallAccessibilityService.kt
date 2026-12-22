@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Android's counterpart to the macOS Accessibility permission: reads the
  * foreground app's accessibility tree (never password fields or what is under
  * them), acts through node actions and accessibility gestures, and turns a
- * double press of Volume Down into Freefall's "Esc twice" stop-everything.
+ * double press of Volume Down into Primus's "Esc twice" stop-everything.
  */
 class FreefallAccessibilityService : AccessibilityService() {
 
@@ -1028,7 +1028,7 @@ class FreefallAccessibilityService : AccessibilityService() {
     @Throws(BadOpen::class)
     fun sendSms(number: String, text: String): JSONObject {
         if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
-            throw BadOpen("SEND_SMS permission is not granted; grant 短信 in the Freehand app's 权限 page")
+            throw BadOpen("SEND_SMS permission is not granted; grant 短信 in the Primus app's 权限 page")
         }
         try {
             @Suppress("DEPRECATION")
@@ -1097,7 +1097,7 @@ class FreefallAccessibilityService : AccessibilityService() {
     @Throws(BadOpen::class)
     fun setBrightness(value: String): JSONObject {
         if (!Settings.System.canWrite(this)) {
-            throw BadOpen("WRITE_SETTINGS is not granted; enable 修改系统设置 for Freefall in the 权限 page")
+            throw BadOpen("WRITE_SETTINGS is not granted; enable 修改系统设置 for Primus in the 权限 page")
         }
         val cur = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
         val target = when (value) {

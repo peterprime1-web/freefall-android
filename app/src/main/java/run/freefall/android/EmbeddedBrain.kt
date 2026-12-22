@@ -9,7 +9,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 
 /**
- * Runs the stock Freefall brain (Python, bundled in the APK as `freefall_android.py`
+ * Runs the stock Primus brain (Python, bundled in the APK as `freefall_android.py`
  * + the `freefall` package) on 127.0.0.1, so the phone needs no computer.
  *
  * The bridge module owns the Python server; this object only starts it,

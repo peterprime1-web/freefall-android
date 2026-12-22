@@ -64,7 +64,7 @@ import kotlin.math.roundToInt
 
 /**
  * Foreground service (mediaProjection + microphone) that owns the whole
- * client session: the WebSocket to the Freefall brain, the screen stream, the
+ * client session: the WebSocket to the Primus brain, the screen stream, the
  * push-to-talk microphone, the overlay and the command queue.
  */
 class FreefallService : Service(), BrainListener, ScreenCapture.Listener, FreefallAccessibilityService.Listener {
@@ -794,7 +794,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         if (need) {
             val pm = getSystemService(PowerManager::class.java) ?: return
             if (wakeLock?.isHeld != true) {
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Freehand:listen").apply {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Primus:listen").apply {
                     setReferenceCounted(false)
                     acquire()
                 }
@@ -813,7 +813,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     fun startTalk() {
         if (!running) {
-            AgentBus.log("请先在 Freefall 中启动代理")
+            AgentBus.log("请先在 Primus 中启动代理")
             return
         }
         clearPause()
@@ -863,7 +863,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     private fun startContinuousInternal(oneShot: Boolean) {
         if (!running) {
-            AgentBus.log("请先在 Freefall 中启动代理")
+            AgentBus.log("请先在 Primus 中启动代理")
             return
         }
         val c = client
@@ -902,7 +902,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     fun startWakeWord() {
         if (!running) {
-            AgentBus.log("请先在 Freefall 中启动代理")
+            AgentBus.log("请先在 Primus 中启动代理")
             return
         }
         clearPause()
@@ -1865,13 +1865,13 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private fun createChannel() {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            val ch = NotificationChannel(CHANNEL, "Freehand 代理", NotificationManager.IMPORTANCE_LOW)
+            val ch = NotificationChannel(CHANNEL, "Primus 代理", NotificationManager.IMPORTANCE_LOW)
             ch.description = "屏幕/语音代理运行状态"
             ch.setShowBadge(false)
             nm.createNotificationChannel(ch)
         }
         if (nm.getNotificationChannel(CHANNEL_RESULT) == null) {
-            val ch = NotificationChannel(CHANNEL_RESULT, "Freehand 结果通知", NotificationManager.IMPORTANCE_DEFAULT)
+            val ch = NotificationChannel(CHANNEL_RESULT, "Primus 结果通知", NotificationManager.IMPORTANCE_DEFAULT)
             ch.description = "后台任务完成/停止时的结果提示"
             ch.setSound(null, null)
             ch.setShowBadge(false)
@@ -1890,7 +1890,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 )
                 val n = Notification.Builder(this, CHANNEL_RESULT)
                     .setSmallIcon(R.drawable.ic_stat)
-                    .setContentTitle(if (ok) "Freehand · 已完成" else "Freehand · 已停止")
+                    .setContentTitle(if (ok) "Primus · 已完成" else "Primus · 已停止")
                     .setContentText(text.take(160))
                     .setStyle(Notification.BigTextStyle().bigText(text.take(600)))
                     .setAutoCancel(true)
@@ -1927,7 +1927,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         val icon = android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_stat)
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Freehand")
+            .setContentTitle("Primus")
             .setContentText(text)
             .setContentIntent(pi)
             .setOngoing(true)

@@ -33,7 +33,7 @@ import rikka.shizuku.Shizuku
 import run.freefall.android.core.Mode
 
 /**
- * Freehand (the Android port of Freefall): the app is split into four tabs — Run (status,
+ * Primus (the Android port of Primus): the app is split into four tabs — Run (status,
  * start/stop, push-to-talk and typed input), Settings (brain, models, keys),
  * Safety (mode, consent, permissions) and Log. The agent itself runs in
  * [FreefallService] as a foreground service.
@@ -208,7 +208,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             setPadding(d(18), d(16), d(18), d(12))
         }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(textView("Freehand", 24f, TEXT, bold = true))
+        titles.addView(textView("Primus", 24f, TEXT, bold = true))
         headerSub = textView(TAB_SUBS[0], 12f, MUTED)
         titles.addView(headerSub)
         header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -661,7 +661,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             addView(permRow(
                 "autostart",
                 "自启动 / 后台活动",
-                "打开系统应用启动管理（或应用信息），允许 Freehand 自启动、关联启动和后台活动",
+                "打开系统应用启动管理（或应用信息），允许 Primus 自启动、关联启动和后台活动",
                 "去设置",
             ) { openStartupSettings() })
             addView(permRow(
@@ -675,17 +675,17 @@ class MainActivity : Activity(), AgentBus.Listener {
                     val ok = runCatching {
                         sbm?.requestAddTileService(
                             ComponentName(this@MainActivity, FreehandTileService::class.java),
-                            "Freehand 语音",
+                            "Primus 语音",
                             android.graphics.drawable.Icon.createWithResource(this@MainActivity, R.drawable.ic_stat),
                             mainExecutor,
                         ) {}
                         true
                     }.getOrDefault(false)
                     if (!ok) runCatching { startActivity(Intent("android.settings.QUICK_SETTINGS_TILES")) }
-                    toast("请在快捷设置中确认添加「Freehand 语音」")
+                    toast("请在快捷设置中确认添加「Primus 语音」")
                 } else {
                     runCatching { startActivity(Intent("android.settings.QUICK_SETTINGS_TILES")) }
-                    toast("请手动添加「Freehand 语音」磁贴")
+                    toast("请手动添加「Primus 语音」磁贴")
                 }
             })
             addView(permRow(
@@ -718,7 +718,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                                 toast(st)
                             }
                             alive -> {
-                                toast("请在 Shizuku 弹窗中允许 Freehand")
+                                toast("请在 Shizuku 弹窗中允许 Primus")
                                 runCatching { Shizuku.requestPermission(REQ_SHIZUKU) }
                             }
                             else -> {

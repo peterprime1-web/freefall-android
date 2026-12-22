@@ -81,7 +81,7 @@
         <service
             android:name=".FreehandTileService"
             android:exported="true"
-            android:label="Freehand 语音"
+            android:label="Primus 语音"
             android:icon="@drawable/ic_stat"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

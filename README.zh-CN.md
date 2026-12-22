@@ -1,8 +1,8 @@
-# Freehand
+# Primus
 
 [English](README.md) · 中文
 
-Freehand 是 [Freefall](https://github.com/walidboulanouar/freefall) 的 Android 版应用（上游 Mac 版仍叫 Freefall）。一个 APK 同时打包**两端**：
+Primus 是 [Freefall](https://github.com/walidboulanouar/freefall) 的 Android 版应用（上游 Mac 版仍叫 Freefall）。一个 APK 同时打包**两端**：
 
 - **客户端（Kotlin）**：屏幕采集、按住说话 / 连续对话 / 离线语音唤醒、中文 TTS 播报、通过 AccessibilityService 或 Shizuku 执行 `computer.commands`、四 Tab 界面与可选悬浮层；
 - **服务端 brain（Python 3.13 / Chaquopy）**：上游 `freefall serve` 包（v0.3.0 + upstream main 至 `6557f21` 的修复，MIT）加 Android 补丁，在应用内运行并监听 `127.0.0.1:8765`，不需要电脑。
@@ -56,7 +56,7 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home \
 - **权限**：安全模式、Drive 同意、确认开关、语音播报、显示桌面悬浮胶囊、权限与保活清单（麦克风、悬浮窗、无障碍、短信、修改系统设置、通知、后台保活、自启动/后台活动、快捷设置磁贴、敏感应用黑名单、Root / Shizuku）；
 - **日志**：实时客户端/brain 日志（也写入 `files/freefall.log`）。
 
-1. 安装 APK。在 **权限** Tab 授权：麦克风、Freehand 无障碍（与 GKD 等其它无障碍服务可同时开启；Android 13+ 侧载安装需先在 系统设置 → 应用 → Freehand → ⋮ 允许受限设置）、通知（可选）、悬浮窗（仅在使用气泡/确认条/绘图时需要）；要用 `sms` / `brightness` 时再授权短信 / 修改系统设置。
+1. 安装 APK。在 **权限** Tab 授权：麦克风、Primus 无障碍（与 GKD 等其它无障碍服务可同时开启；Android 13+ 侧载安装需先在 系统设置 → 应用 → Primus → ⋮ 允许受限设置）、通知（可选）、悬浮窗（仅在使用气泡/确认条/绘图时需要）；要用 `sms` / `brightness` 时再授权短信 / 修改系统设置。
 2. 在 **设置** 填入模型：默认是小米 MiMo：`provider=mimo:mimo-v2.6-flash`（全模态视觉，也支持 `mimo:mimo-v2.6-pro`）、`MIMO_API_KEY=…`（内置 OpenAI 兼容地址 `https://api.xiaomimimo.com/v1`）、`decider=local`、`stt=deepseek:asr`（语音转写仍用 DeepSeek）。想换 DeepSeek 可填 `provider=deepseek:deepseek-flash`、`DEEPSEEK_API_KEY=…`。保持 Brain 地址 `ws://127.0.0.1:8765/v1/session`。
 3. 回到 **运行** 点 **开始**：
    - 无障碍服务已连接时直接用 AccessibilityService 的 `takeScreenshot`（Android 11+）截图，跳过录屏授权弹窗（借鉴 MuseDive）；
@@ -65,7 +65,7 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home \
    - 语音唤醒默认开启（第一次会下载约 42 MB 的离线中文模型 Vosk `vosk-model-small-cn-0.22` 到应用私有目录并解压）；就绪后直接说 **「小爱同学」**（也叫「小爱小爱」「嗨小爱」）。唤醒后 TTS 说「在」，自动监听一句指令，交给 brain 处理并语音播报回复，然后回到唤醒待机。
    - 之后无需点击或按住说话；也可以关闭唤醒，使用 **按住说话**、**连续对话** 或直接打字。
 4. 语音回复与操作结果默认由系统 TTS 以中文朗读（「权限」Tab 的 **语音播报** 可关闭）；连续对话在 TTS 播放时会暂停拾音，读完自动继续；同一会话支持多轮上下文追问。
-5. 通知栏操作分开：**暂停** 停止连续对话/语音唤醒/按住说话/TTS 并丢弃待执行命令，但保留前台服务和 brain 会话；通知变为 **继续 / 停止**；**继续** 恢复暂停前的语音模式；**停止** 退出前台服务并关闭唤醒记忆。一秒内连按两次音量下键 = 暂停（急停，需要 Freehand 无障碍开启）。GKD 等其它应用若启用了无障碍，请确认 Freehand 的无障碍仍处于开启状态。
+5. 通知栏操作分开：**暂停** 停止连续对话/语音唤醒/按住说话/TTS 并丢弃待执行命令，但保留前台服务和 brain 会话；通知变为 **继续 / 停止**；**继续** 恢复暂停前的语音模式；**停止** 退出前台服务并关闭唤醒记忆。一秒内连按两次音量下键 = 暂停（急停，需要 Primus 无障碍开启）。GKD 等其它应用若启用了无障碍，请确认 Primus 的无障碍仍处于开启状态。
 6. **桌面悬浮胶囊默认隐藏**（桌面上没有状态/按住说/停止按钮）；需要时在「权限」Tab 勾选 **显示桌面悬浮胶囊** 即时显示。说话气泡、确认条与绘图仍使用悬浮窗权限；完全不需要可关闭悬浮窗权限（此时需确认的高风险操作按拒绝处理、绘图失效）。
 6.5. 借鉴 MuseDive 的高价值交互：运行页改用单一主按钮状态机（开始 → 暂停 → 继续，另有停止服务）；任务完成/停止且 App 不在前台时发结果通知，未开语音播报时播放提示音；「权限」Tab 可注册 **快捷设置磁贴**（通知栏一键暂停/继续语音唤醒）以及 **敏感应用黑名单**（选中的 App 在前台时停止发送屏幕帧并拒绝执行任何命令，日志会提示“隐私黑名单”）。
 7. 屏幕识别：每帧 JPEG（长边 1280，质量 70；MediaProjection 变化时最快约 0.1s 一帧，静止 1s 心跳；或 Shizuku UiAutomation 约 450ms 一帧）发给多模态 planner，模型可用 `inspect X Y W H` 放大局部、用 `answer` 显示详细结果、`say` 朗读。支持“屏幕上是什么/读一下这段文字”等问题（需视觉模型与网络；`FLAG_SECURE` 页面无法截屏）。
@@ -76,7 +76,7 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home \
 8. 输入与发送：`type` 跨所有窗口查找可编辑节点并 `ACTION_FOCUS`/`ACTION_SET_TEXT`（支持中文），失败时先尝试无障碍输入法通道 `inputMethod.currentInputConnection.commitText`（Android 13+，可输入中文/emoji，借鉴 MuseDive），再尝试粘贴、屏幕键盘按键、Shizuku UserService（UiAutomation `ACTION_SET_TEXT` / `KeyEvent`，支持 Unicode）或 Root 的 `input text`（仅 ASCII/数字）。`imeEnter` 也支持通过输入连接发送回车。点击落在输入法窗口区域时，会优先点击底层 App 的控件（例如微信“发送”按钮）或先收起输入法再点，避免误触百度输入法语音键。
 9. 后台保活（类似 GKD）：
    - 前台服务常驻通知，`stopWithTask=false` + `onTaskRemoved`，划掉最近任务仍继续；连续对话/语音唤醒开启时持有 `PARTIAL_WAKE_LOCK`；
-   - 「权限」Tab 提供 **后台保活（忽略电池优化）** 与 **自启动 / 后台活动**（跳荣耀/华为应用启动管理）；在荣耀/华为上把 Freehand 设为手动管理，允许自启动、关联启动、后台活动；
+   - 「权限」Tab 提供 **后台保活（忽略电池优化）** 与 **自启动 / 后台活动**（跳荣耀/华为应用启动管理）；在荣耀/华为上把 Primus 设为手动管理，允许自启动、关联启动、后台活动；
    - 唤醒开关会记住，重启代理后自动恢复；`WakeBootReceiver` 在开机/解锁/升级后尝试用 Shizuku 截图 + 唤醒模式自动恢复（Android 14+ 可能因后台麦克风前台服务限制拦截，日志会记录“自动恢复失败/无法在后台启动前台服务”）。
 10. 可选远程 brain：取消勾选 **在手机内运行 brain**，地址改为 `ws://<电脑IP>:8765/v1/session`（或 `adb reverse tcp:8765 tcp:8765` 配合本机地址），在电脑端运行 `freefall serve --host 0.0.0.0 --port 8765 …`。远程上游 brain 会收到 `platform: "linux"`，没有 Android 原生命令。
 
@@ -127,7 +127,7 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home \
 - 系统 TTS 依赖手机中文语音包；不是云端神经网络音色。
 - 后台保活：荣耀/华为需手动允许自启动、关联启动、后台活动并忽略电池优化；重启手机/进程被杀后 MediaProjection 令牌失效，需重新启动代理；Android 14+ 限制后台启动麦克风 FGS，开机自动恢复可能失败。
 - 连续对话没有回声消除，嘈杂环境可能触发空句；约 0.8s 停顿会把一句拆成两轮。
-- 无障碍被其它应用（如 GKD）顶掉时，音量键急停/点击会失效，请同时保持 Freehand 无障碍开启；音量键暂停/急停依赖无障碍，通知栏的暂停/停止不依赖。
+- 无障碍被其它应用（如 GKD）顶掉时，音量键急停/点击会失效，请同时保持 Primus 无障碍开启；音量键暂停/急停依赖无障碍，通知栏的暂停/停止不依赖。
 - Root 输入 `input text` 仅支持 ASCII/数字；中文需 Shizuku UiAutomation 或无障碍/粘贴。
 - 应用内不提供 `freefall mcp` 命令和自动更新器；远程 brain 没有 Android 原生命令。
 - 内置 brain 从 `freefall-src/src/freefall` 更新时需重新应用 `brain/loop.py`、`brain/prompt.py`、`commands.py`、`platforms.py`、`safety/gate.py`、`server/session.py` 的 Android 补丁。

@@ -239,7 +239,7 @@ class AndroidNative(private val context: Context) {
     @Throws(BadOpen::class)
     fun sendSms(number: String, text: String): JSONObject {
         if (context.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
-            throw BadOpen("SEND_SMS permission is not granted; grant 短信 in the Freehand app's 权限 page")
+            throw BadOpen("SEND_SMS permission is not granted; grant 短信 in the Primus app's 权限 page")
         }
         try {
             @Suppress("DEPRECATION")
@@ -308,7 +308,7 @@ class AndroidNative(private val context: Context) {
     @Throws(BadOpen::class)
     fun setBrightness(value: String): JSONObject {
         if (!Settings.System.canWrite(context)) {
-            throw BadOpen("WRITE_SETTINGS is not granted; enable 修改系统设置 for Freefall in the 权限 page")
+            throw BadOpen("WRITE_SETTINGS is not granted; enable 修改系统设置 for Primus in the 权限 page")
         }
         val cur = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
         val target = when (value) {

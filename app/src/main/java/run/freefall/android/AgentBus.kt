@@ -70,7 +70,7 @@ object AgentBus {
         val stamp = synchronized(clock) { clock.format(Date()) }
         val msg = "$stamp  $line"
         // Also to logcat; some ROMs hide app logs from adb, so mirror to a file too.
-        android.util.Log.i("Freefall", line)
+        android.util.Log.i("Primus", line)
         synchronized(this) {
             runCatching { logFile?.appendText(msg + "\n") }
         }

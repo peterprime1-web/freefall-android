@@ -46,7 +46,7 @@ class FreehandTileService : TileService() {
         val tile = qsTile ?: return
         val st = AgentBus.state
         val active = st.running && !st.paused && (st.wake || st.continuous)
-        tile.label = "Freehand 语音"
+        tile.label = "Primus 语音"
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {

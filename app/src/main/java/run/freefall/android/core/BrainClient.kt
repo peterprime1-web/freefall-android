@@ -86,7 +86,7 @@ interface BrainListener {
 }
 
 /**
- * The WebSocket to the Freefall brain (`ws://HOST:8765/v1/session`), speaking
+ * The WebSocket to the Primus brain (`ws://HOST:8765/v1/session`), speaking
  * protocol v1 envelopes and binary media frames. Pure JVM: no Android imports,
  * so it is exercised by unit tests against a real brain too.
  */
