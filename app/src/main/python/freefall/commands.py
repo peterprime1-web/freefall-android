@@ -640,7 +640,7 @@ def parse_line(
                 return bad("file content is limited to 32 KB per create")
         elif op in {"rename", "move", "copy"}:
             args["destination"] = parts[2]
-        if op not in {"list", "search", "undo"}:
+        if op not in {"list", "search", "duplicates", "organize", "undo"}:
             path_value = args["path"]
             if not _valid_file_path(path_value):
                 return bad("file path must be relative to the approved folder and cannot contain . or .. segments")
