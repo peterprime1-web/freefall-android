@@ -53,6 +53,12 @@ import run.freefall.android.core.Owner
 import run.freefall.android.core.SpeechGate
 import run.freefall.android.core.WireCommand
 import run.freefall.android.core.parseEndpoint
+import run.freefall.android.data.PrimusStore
+import run.freefall.android.foundation.domain.AssistantMessage
+import run.freefall.android.foundation.domain.AssistantTask
+import run.freefall.android.foundation.domain.MessageRole
+import run.freefall.android.foundation.domain.TaskStatus
+import java.util.UUID
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -91,6 +97,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     }
 
     private lateinit var prefs: Prefs
+    private lateinit var store: PrimusStore
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "freefall-exec").apply { isDaemon = true }
@@ -122,6 +129,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private var saySeq = 0
     @Volatile private var currentUtteranceId: String? = null
     @Volatile private var activeTaskId = ""
+    @Volatile private var conversationForCurrentTurn = ""
     @Volatile private var lastResultTaskId = ""
     @Volatile private var saidInTask = false
     @Volatile private var spokeErrorInTask = false
@@ -228,52 +236,16 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     .build(),
             )
             t.setSpeechRate(1.0f)
-            val zh = listOf(Locale.SIMPLIFIED_CHINESE, Locale.CHINA, Locale.CHINESE)
+            val preferred = listOf(Locale.US, Locale.UK, Locale.getDefault())
+                .distinct()
                 .firstOrNull { t.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }
-            if (zh != null) t.language = zh
-            AgentBus.log("TTS 就绪：${t.defaultEngine ?: "默认引擎"}，语言 ${t.language.toLanguageTag()}")
+            if (preferred != null) t.language = preferred
+            AgentBus.log("Text-to-speech ready: ${t.defaultEngine ?: "system engine"}, language ${t.language.toLanguageTag()}")
         }
     }
 
-    /** Brain runtime strings are English; speak the known ones in Chinese (小爱同学式). */
-    private fun localizeSpeech(raw: String): String {
-        val s = raw.trim()
-        Regex("^Stopped after (\\d+) turns? without finishing$").find(s)?.let {
-            return "尝试了${it.groupValues[1]}轮仍未完成，已停止"
-        }
-        return when {
-            s == "Task stopped: command failed or denied" -> "操作失败或被拒绝，任务已停止"
-            s == "Task stopped: stopped" || s == "Task stopped" -> "任务已停止"
-            s == "command failed or denied" -> "操作失败或被拒绝"
-            s.startsWith("Task stopped: ") -> "任务已停止：" + localizeSpeech(s.removePrefix("Task stopped: "))
-            s.startsWith("Task exceeded its time limit") -> "任务超时，已停止"
-            s.startsWith("Stopped: the same actions kept repeating") -> "相同操作反复执行没有进展，已停止"
-            s.startsWith("Stopped: every planned line was refused") -> "连续多轮操作都被拒绝，没有执行任何操作，已停止"
-            s.contains("同一位置连续点击") -> "同一位置连续点击多轮仍未完成，已停止"
-            s.startsWith("Task ended without verification") -> "任务结束，但未能确认结果"
-            s.startsWith("Task failed") -> "任务失败" + if (s.contains(":")) "，请查看日志" else ""
-            s.startsWith("Model call failed") -> "模型调用失败，请检查网络或设置"
-            s.contains("No key for") && s.contains("speech") -> "缺少语音识别密钥，请在设置里填写"
-            s.contains("permission is not granted") -> "缺少权限，请到权限页授权"
-            s.matches(Regex("^“.*” did not run: .*")) -> {
-                val reason = s.substringAfter("did not run:").trim()
-                "操作未能执行：" + when {
-                    reason.contains("no app or folder") -> "没有找到对应的应用"
-                    reason.contains("only HTTP") -> "只支持网页链接或邮箱地址"
-                    reason.contains("check the link") -> "请检查链接或邮箱地址"
-                    reason.contains("screen changed") -> "屏幕内容已变化，请重试"
-                    reason.contains("safety gate") -> "被安全策略拦截"
-                    reason.contains("mode") || reason.contains("guide") -> "当前模式不允许执行"
-                    else -> "操作失败或被拒绝"
-                }
-            }
-            s.startsWith("instant:") -> when {
-                s.contains("(ok)") -> "操作已完成"
-                else -> "操作未能执行"
-            }
-            else -> s
-        }
-    }
+    /** Keep spoken replies in English, matching the Primus Android interface. */
+    private fun localizeSpeech(raw: String): String = raw.trim()
 
     /** Speaks a reply, operation result or error through the system TTS (assistant-style voice). */
     private fun speakOut(text: String, kind: String) {
@@ -333,6 +305,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         AgentBus.init(this)
         PrivilegedShell.init(applicationContext)
         prefs = Prefs(this)
+        store = PrimusStore(this)
         tts = TextToSpeech(this) { status -> main.post { onTtsInit(status) } }
         runCatching { tts?.setOnUtteranceProgressListener(ttsListener) }
     }
@@ -551,6 +524,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         if (prefs.openrouterKey.isNotBlank()) env["OPENROUTER_API_KEY"] = prefs.openrouterKey
         if (prefs.openaiKey.isNotBlank()) env["OPENAI_API_KEY"] = prefs.openaiKey
         if (prefs.deepseekKey.isNotBlank()) env["DEEPSEEK_API_KEY"] = prefs.deepseekKey
+        if (prefs.geminiKey.isNotBlank()) env["GEMINI_API_KEY"] = prefs.geminiKey
         if (prefs.mimoKey.isNotBlank()) env["MIMO_API_KEY"] = prefs.mimoKey
         if (prefs.maxTurns > 0) env["FREEFALL_MAX_TURNS"] = prefs.maxTurns.toString()
         env["FREEFALL_MAX_SECONDS"] = "300"  // MiMo plans slower; 120 s cut off photo-to-WeChat mid-flow
@@ -694,6 +668,30 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     // ------------------------------------------------------------ activity / overlay API
 
+    /** Cancels the current planner task while keeping Primus and its session running. */
+    fun stopCurrentTask(): Boolean {
+        val taskId = activeTaskId
+        val c = client
+        if (!running || taskId.isBlank() || c == null || c.closed) return false
+        stopped = true
+        dropPending("user-input", "bad_command: task cancelled by the user")
+        c.sendTaskStop()
+        store.recordTaskCheckpoint(
+            taskId = taskId,
+            sourceKey = "user-stop:${System.currentTimeMillis()}",
+            kind = "control",
+            label = "Stop requested by user",
+            status = "requested",
+        )
+        AgentBus.log("Stop requested for task $taskId")
+        return true
+    }
+
+    private fun sendAudioEndWithContext(target: BrainClient? = client) {
+        val approved = store.memories().take(20).map { it.content }
+        target?.sendAudioEnd(lastPointerX, lastPointerY, approved)
+    }
+
     fun sendText(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
@@ -704,7 +702,23 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         }
         clearPause()
         stopped = false
-        c.sendTextRequest(t)
+        conversationForCurrentTurn = prefs.activeConversationId
+        val promptWords = Regex("[a-z0-9]{3,}").findAll(t.lowercase()).map { it.value }.toSet()
+        val savedMemories = store.memories()
+            .map { memory ->
+                val words = Regex("[a-z0-9]{3,}").findAll(memory.content.lowercase()).map { it.value }.toSet()
+                memory.content to words.intersect(promptWords).size
+            }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+            .take(8)
+            .map { it.first }
+        val request = if (savedMemories.isEmpty()) t else buildString {
+            append(t)
+            append("\n\nRelevant user-approved memory (use only when relevant):")
+            savedMemories.forEach { append("\n- "); append(it) }
+        }
+        c.sendTextRequest(request)
     }
 
     private fun pauseAgentStateReset() {
@@ -825,6 +839,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         val rec = recorder ?: return
         if (rec.active) return
         stopped = false
+        conversationForCurrentTurn = prefs.activeConversationId
         dropPending("user-input", "bad_command: interrupted by the user")
         audioSeq.set(0)
         talkActive = true
@@ -849,7 +864,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             refreshLabel()
             return
         }
-        runCatching { client?.sendAudioEnd(lastPointerX, lastPointerY) }
+        runCatching { sendAudioEndWithContext() }
         brainLabel = "Thinking"
         refreshLabel()
     }
@@ -880,6 +895,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             return
         }
         stopped = false
+        conversationForCurrentTurn = prefs.activeConversationId
         dropPending("user-input", "bad_command: interrupted by the user")
         synchronized(gate) { gate.reset(); utterance.clear() }
         continuousBusy = false
@@ -922,7 +938,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         prefs.wakeWord = true
         updateWakeLock()
         refreshLabel()
-        AgentBus.log("语音唤醒已开启（唤醒词：小爱同学），正在准备离线中文模型…")
+        AgentBus.log("Wake word enabled (say “Hey Primus”); preparing the offline English model…")
         armWakeEngine()
     }
 
@@ -951,7 +967,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             onReady = {
                 main.post {
                     if (wakeEnabled) {
-                        AgentBus.log("语音唤醒已就绪：直接说「小爱同学」")
+                        AgentBus.log("Wake word ready: say “Hey Primus”")
                         refreshLabel()
                     }
                 }
@@ -975,7 +991,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     private fun onWakeWord(phrase: String) {
         if (!wakeEnabled || !running) return
-        AgentBus.log("语音唤醒：听到「$phrase」")
+        AgentBus.log("Wake word detected: $phrase")
         wakeEngine?.stop()
         wakeEngine = null
         pendingWakeListen = true
@@ -1083,7 +1099,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     brainLabel = "Thinking"
                     brainDetail = null
                     for (part in parts!!) c.sendAudio(audioSeq.getAndIncrement(), part)
-                    c.sendAudioEnd(lastPointerX, lastPointerY)
+                    sendAudioEndWithContext(c)
                 }
             }
         }
@@ -1339,17 +1355,93 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         }
     }
 
+    override fun onTranscript(text: String) {
+        val transcript = text.trim()
+        if (transcript.isEmpty()) return
+        val conversationId = conversationForCurrentTurn.ifBlank { prefs.activeConversationId }
+        if (conversationId.isBlank()) return
+        val conversation = store.getConversation(conversationId) ?: return
+        store.appendMessage(
+            AssistantMessage(
+                UUID.randomUUID().toString(),
+                conversation.id,
+                MessageRole.USER,
+                transcript,
+                System.currentTimeMillis(),
+            ),
+        )
+        AgentBus.log("Voice transcript saved to conversation")
+    }
+
     override fun onSay(text: String) {
         if (text.isBlank()) return
         overlay?.say(text)
         AgentBus.log("说：$text")
         saidInTask = true
+        val conversationId = conversationForCurrentTurn.ifBlank { prefs.activeConversationId }
+        if (conversationId.isNotBlank() && store.getConversation(conversationId) != null) {
+            store.appendMessage(AssistantMessage(UUID.randomUUID().toString(), conversationId, MessageRole.ASSISTANT, text.trim(), System.currentTimeMillis()))
+        }
         speakOut(text, "回复")
     }
 
     override fun onTask(taskId: String, state: String, title: String, notes: List<String>) {
         val note = notes.lastOrNull()?.takeIf { it.isNotBlank() }
         AgentBus.log("任务 ${taskId.ifEmpty { "-" }} [$state] $title${note?.let { " — ${it.take(160)}" } ?: ""}")
+        if (taskId.isNotBlank()) {
+            val now = System.currentTimeMillis()
+            val previous = store.getTask(taskId)
+            val status = when (state.lowercase()) {
+                "queued" -> TaskStatus.QUEUED
+                "active", "running" -> TaskStatus.RUNNING
+                "waiting", "waiting_for_approval", "approval" -> TaskStatus.WAITING_FOR_APPROVAL
+                "done", "succeeded", "success" -> TaskStatus.SUCCEEDED
+                "stopped", "cancelled", "canceled" -> TaskStatus.CANCELLED
+                "failed", "error" -> TaskStatus.FAILED
+                else -> previous?.status ?: TaskStatus.RUNNING
+            }
+            store.saveTask(
+                AssistantTask(
+                    id = taskId,
+                    goal = title.ifBlank { previous?.goal ?: "Primus task" },
+                    status = status,
+                    createdAtEpochMs = previous?.createdAtEpochMs ?: now,
+                    updatedAtEpochMs = now,
+                    resultSummary = note ?: previous?.resultSummary,
+                ),
+            )
+            notes.forEach { raw ->
+                val checkpoint = raw.trim()
+                if (checkpoint.isNotEmpty()) {
+                    store.recordTaskCheckpoint(
+                        taskId = taskId,
+                        sourceKey = "planner-note:${checkpoint.hashCode()}",
+                        kind = "planner",
+                        label = checkpoint,
+                        status = "reported",
+                    )
+                }
+            }
+            if (status == TaskStatus.SUCCEEDED) {
+                store.recordTaskCheckpoint(
+                    taskId = taskId,
+                    sourceKey = "outcome:completed",
+                    kind = "outcome",
+                    label = "Primus reported that the task finished.",
+                    status = "completed",
+                    detail = "The planner's completion report is recorded. Check the resulting app or content before relying on consequential changes.",
+                )
+            } else if (status == TaskStatus.FAILED || status == TaskStatus.CANCELLED || status == TaskStatus.NEEDS_REVIEW) {
+                store.recordTaskCheckpoint(
+                    taskId = taskId,
+                    sourceKey = "outcome:${status.name.lowercase()}",
+                    kind = "outcome",
+                    label = "Task ended: ${status.name.lowercase().replace('_', ' ')}",
+                    status = status.name.lowercase(),
+                    detail = note,
+                )
+            }
+        }
         when (state) {
             "active", "queued" -> {
                 if (taskId.isNotEmpty() && taskId != activeTaskId) {
@@ -1365,6 +1457,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 }
             }
             "done", "stopped" -> {
+                if (taskId == activeTaskId) activeTaskId = ""
+                if (!paused) stopped = false
                 // Speak the outcome unless the brain already gave a say reply for this task.
                 if (taskId != lastResultTaskId) {
                     lastResultTaskId = taskId
@@ -1500,6 +1594,26 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     if (result.ok) "ok ${result.observed?.toString()?.take(120).orEmpty()}" else "FAILED ${result.error.orEmpty()}",
             )
             c.sendResults(listOf(result))
+            // Keep a minimal execution audit for the active task. Never persist
+            // command arguments: a type command may contain private messages.
+            val taskId = activeTaskId
+            if (taskId.isNotBlank() && store.getTask(taskId) != null) {
+                val verb = next.line.trim().takeWhile { it.isLetterOrDigit() || it == '_' }
+                    .lowercase(Locale.US).ifBlank { "action" }
+                val safeDetail = if (result.ok) {
+                    result.observed?.optString("via")?.takeIf { it.isNotBlank() }?.let { "via $it" }
+                } else {
+                    result.error?.substringBefore(':')?.take(80)
+                }
+                store.recordTaskCheckpoint(
+                    taskId = taskId,
+                    sourceKey = "command:${next.cmdId}",
+                    kind = "action",
+                    label = verb,
+                    status = if (result.ok) "executed" else "failed",
+                    detail = safeDetail,
+                )
+            }
         }
     }
 

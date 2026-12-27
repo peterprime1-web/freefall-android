@@ -4,7 +4,7 @@ English · [中文](README.zh-CN.md)
 
 Primus is the Android application in the unified Primus assistant ecosystem. It builds on the upstream [Freefall voice and screen agent](https://github.com/walidboulanouar/freefall). One APK bundles **both sides**:
 
-- **client (Kotlin)**: screen capture, push-to-talk / continuous conversation / offline wake word, Chinese TTS, `computer.commands` execution through AccessibilityService or Shizuku, a four-tab UI and an optional overlay;
+- **client (Kotlin)**: screen capture, push-to-talk / continuous conversation / offline wake word, English-preferred Android TTS, `computer.commands` execution through AccessibilityService or Shizuku, a four-tab UI and an optional overlay;
 - **brain (Python 3.13 / Chaquopy)**: upstream `freefall serve` (v0.3.0 plus upstream main fixes through `6557f21`, MIT) with Android patches, running in-app on `127.0.0.1:8765`. No computer is required.
 
 ```
@@ -43,22 +43,28 @@ Source in `app/src/main/python/freefall/` (LICENSE included), synced to upstream
   - `sms NUMBER "text"` · `call NUMBER` (dialer) · `url URL` · `navigate "place"` · `share "text"`
   - `volume 0-100|up|down|mute` · `brightness 0-100|up|down` · `flashlight on|off`
   - `open "App"` (launcher / `CATEGORY_APP_MESSAGING` aliases, e.g. `open "短信"` → 信息);
-- Chinese voice and assistant-style chat: `say`/`done`/`label` and user-facing summaries are required in Simplified Chinese; chat/questions are answered with `say` without touching the screen; built-in English errors are localized to Chinese before TTS;
+- Voice and assistant-style chat: `say`/`done`/`label` and user-facing summaries are spoken in English using Android system TTS; chat/questions are answered with `say` without touching the screen;
 - conversation memory: Android keeps the last 12 turns / 1 hour (including the assistant's `say` replies);
 - loop guards: exact-repeat guard plus Android 5-turn no-screen-change → `stuck` (warning after 3 turns).
+
+## Phase 5 — autonomous execution
+
+The Android client now records durable planner progress and safe action-outcome checkpoints in the local task timeline, offers a dedicated **Stop current task** action without stopping the foreground service, saves recognized voice transcripts into the active conversation, and supplies only lexically relevant user-approved memories to voice tasks. Command audit entries store action verbs and outcomes, never command arguments or typed content. The existing AccessibilityService/OCR/Shizuku engine, separate screen/control permissions and safety modes remain the execution foundation.
+
+See [Phase 5 architecture notes](docs/architecture/phase-5-autonomous-execution.md) for behaviour, boundaries and deferred device checks. File/document management remains Phase 6. Tests, build, APK generation and device verification are deferred until the user can test.
 
 ## Run
 
 Four bottom tabs: **运行** (setup check card, status, one state-machine primary button Start/Pause/Resume + Stop service, PTT, continuous conversation, wake word default on, typed input), **设置** (brain URL, embedded brain, provider/decider/stt, API keys/env), **权限** (safety mode, Drive consent, confirmations, voice playback, desktop chip toggle, permission/keep-alive list, Quick Settings tile, sensitive-app blocklist, Root/Shizuku), **日志** (live log, also `files/freefall.log`).
 
 1. Install the APK. Grant in **权限**: microphone, Primus accessibility (can stay enabled together with GKD; on Android 13+ sideloaded installs first allow restricted settings in 系统设置 → 应用 → Primus → ⋮), notifications (optional), overlay (only needed for bubbles/confirmations/drawings); SMS and WRITE_SETTINGS only for `sms`/`brightness`.
-2. Fill models in **设置**: the default planner is Xiaomi MiMo `provider=mimo:mimo-v2.6-flash` (omni-modal vision; `mimo:mimo-v2.6-pro` also works), `MIMO_API_KEY=…` (built-in OpenAI-compatible base URL `https://api.xiaomimimo.com/v1`), `decider=local`, `stt=deepseek:asr` (speech still uses DeepSeek). For DeepSeek instead use `provider=deepseek:deepseek-flash`, `DEEPSEEK_API_KEY=…`. Keep the brain URL `ws://127.0.0.1:8765/v1/session`.
+2. Fill models in **设置**: new installs default to Gemini `provider=gemini:gemini-2.5-flash`, `GEMINI_API_KEY=…`, and `decider=local`. The bundled Gemini provider streams text and accepts screen images for multimodal understanding. The Gemini key has its own Android Keystore-encrypted field. You can still select MiMo (`provider=mimo:mimo-v2.6-flash`, `MIMO_API_KEY=…`) or DeepSeek (`provider=deepseek:deepseek-flash`, `DEEPSEEK_API_KEY=…`). Speech-to-text is configured separately in the `stt` field. Keep the brain URL `ws://127.0.0.1:8765/v1/session`.
 3. On **运行** tap **开始**:
    - with the accessibility service connected the app captures screens through `AccessibilityService.takeScreenshot` (Android 11+, borrowed from MuseDive) and skips the MediaProjection prompt;
    - otherwise with Shizuku authorized it uses Shizuku UiAutomation screenshots;
    - otherwise accept the MediaProjection prompt; the foreground service and embedded brain start.
-   - Wake word is on by default (first use downloads the ~42 MB Vosk small Chinese model `vosk-model-small-cn-0.22` into app files and unzips it). Once ready, just say **「小爱同学」** (also 「小爱小爱」/「嗨小爱」). It speaks 「在」, listens to one utterance automatically, sends it to the brain, speaks the reply, then returns to wake standby. No clicks or hold-to-talk needed; you can also turn wake word off and use PTT, continuous conversation or typed input.
-4. Replies, task outcomes and user-facing errors are spoken in Chinese by system TTS (disable via **语音播报** in 权限). Continuous mode pauses capture while TTS speaks and resumes after; multi-turn context is kept.
+   - Wake word is enabled by default and can be switched off from the Chat screen. On first use it downloads the Vosk small English US model `vosk-model-small-en-us-0.15` into app files. Once ready, say **“Hey Primus”** (also “Hello Primus”). Primus listens to one utterance, sends it to the brain, speaks the reply, then returns to wake-word standby. No clicks or hold-to-talk needed; you can also turn wake word off and use PTT, continuous conversation or typed input.
+4. Replies, task outcomes and user-facing errors are spoken in English by Android system TTS when voice replies are enabled. Continuous mode pauses capture while TTS speaks and resumes after; multi-turn context is kept.
 5. Notification actions are separate: **暂停** stops continuous voice/wake word/PTT/TTS and drops pending commands while keeping the service and brain session; the notification switches to **继续 / 停止**; **继续** restores the previous voice mode; **停止** exits the service and disables saved wake word. Volume Down twice = pause (requires Primus accessibility; keep it enabled alongside GKD).
 6. The desktop floating capsule is **hidden by default** — no on-screen status/mic/stop button after starting. Enable **显示桌面悬浮胶囊** in 权限 to show it live; bubbles/confirmations/drawings still use overlay permission (revoking overlay disables those, and risky confirmations are denied).
 7. Screen understanding: JPEG frames (long edge 1280, quality 70; MediaProjection change-gated up to ~10 fps with 1 s heartbeat, or Shizuku UiAutomation ~450 ms/frame) go to the multimodal planner, which can `inspect X Y W H` a region, show `answer` cards and speak `say`. Ask “what is on screen / read this” (requires a vision model + network; `FLAG_SECURE` windows capture blank).
@@ -93,14 +99,14 @@ Confirmations (`confirm.request`) appear as a countdown overlay pill; timeout or
 - `session.create`: embedded brain gets `platform: "android"` (remote brain gets `"linux"`); `capabilities` includes `ax.query`, plus `draw`/`draw.visible` when overlay permission is granted; `confirmations` only when overlay is attached.
 - Screen: MediaProjection or Shizuku `UiAutomation.takeScreenshot` → JPEG (long edge 1280, quality 70); binary media kind 1 with 13-byte `>BdI` header, then `media.frame.meta`.
 - Voice: 24 kHz mono PCM16, 40 ms chunks (kind 2); `input.audio.end` on release or at the end of a continuous utterance. Local RMS VAD: 5 pre-roll chunks, 3 loud chunks to start, 20 quiet chunks (~0.8 s) to end, 30 s cap.
-- Wake word: Vosk small Chinese model on 16 kHz PCM, matches 小爱同学 / 小爱小爱 / 嗨小爱; wake audio stays on-device.
+- Wake word: Vosk small English US model on 16 kHz PCM, matches “Hey Primus” / “Hello Primus”; wake audio stays on-device.
 - `computer.commands`: parsed by `core/Commands.kt` (ported from `clients/core/src/lines.rs`); `observed.via` uses protocol values; `ax.query → ax.result` returns the foreground app's accessibility tree (password fields and children omitted); draw lines render on the planned frame mapping; element drawings are refused (no `ax.elements`).
 - Frame mapping ring keeps the last 512 frames; overlay chip becomes touch-through during agent gestures.
 
 ## Verification status
 
 - `./gradlew testDebugUnitTest`: 20 JVM tests pass — command grammar (all Android native commands), draw grammar, mapping/safety, embedded brain URL parsing, `SpeechGate` (pre-roll, click rejection, silence end, 30 s cap), and full `BrainClient` protocol round-trip against an in-test RFC 6455 WebSocket server.
-- Honor BSN-AN00 (Android 17, arm64) device tests:
+- Historical v0.3.0 Honor BSN-AN00 (Android 17, arm64) device checks, before the Phase 3 English voice changes:
   - native commands verified: `alarm`, `timer`, `volume`, `brightness`, `flashlight`, `call`, `url`, `navigate`, `share`, `sms` (fails cleanly before permission, submits after; no real SMS sent);
   - continuous conversation: Chinese audio from speakers → 3.8 s utterance auto-sent, transcribed, answered, back to Listening; second turn auto-captured without clicks;
   - offline wake word: saying 「小爱同学」 → `语音唤醒：听到「小爱同学」` → TTS 「在」 → auto-listen one utterance → brain reply spoken → back to `语音唤醒已就绪`;
@@ -114,8 +120,8 @@ Confirmations (`confirm.request`) appear as a countdown overlay pill; timeout or
 - API keys are encrypted with Android Keystore (AES-GCM) in private storage; existing plaintext keys migrate automatically (falls back to private plaintext only if Keystore is unavailable).
 - Screen understanding relies on a cloud multimodal model (vision + network); `FLAG_SECURE` screens capture blank; no offline OCR.
 - STT needs a hosted key (`openai:…`, `deepseek:asr`, …); local `parakeet`/`whisper-local` would need unbundled `onnxruntime`.
-- Wake word uses the small Vosk Chinese model (~42 MB first download), accuracy depends on noise, no low-power DSP, continuous arming costs battery; re-arm after a service restart (auto-restore depends on Android background rules); commands after waking still use brain STT.
-- System TTS depends on an installed Chinese voice; not a cloud neural voice.
+- Wake word uses the small Vosk English US model (downloaded on first use), accuracy depends on noise, no low-power DSP, continuous arming costs battery; re-arm after a service restart (auto-restore depends on Android background rules); commands after waking still use brain STT.
+- System TTS prefers an installed English voice where available; it is not a cloud neural voice.
 - Keep-alive: Honor/Huawei need manual auto-start/background permissions and ignored battery optimizations; after reboot/process kill MediaProjection consent is lost and the agent must be started again; Android 14+ background microphone FGS restrictions may block boot auto-restore.
 - Continuous mode has no echo cancellation; noisy rooms can trigger empty utterances; a ~0.8 s pause splits a sentence in two.
 - If another app such as GKD takes over accessibility and disables Primus's service, Volume Down shortcuts and AX actions stop working; keep both enabled. Notification pause/stop works without accessibility.
@@ -124,6 +130,19 @@ Confirmations (`confirm.request`) appear as a countdown overlay pill; timeout or
 - Updating `app/src/main/python/freefall` from `freefall-src/src/freefall` requires re-applying Android patches to `brain/loop.py`, `brain/prompt.py`, `commands.py`, `platforms.py`, `safety/gate.py`, `server/session.py`.
 - `sms` has no delivery receipt (1000-char limit); `brightness` writes value before manual mode; `timer`/`alarm` UI depends on the clock app; `open` aliases cover common system apps only.
 - Fixed issues worth knowing: 512-frame mapping ring avoids `no_frame_mapping`; planner told to use `open "App"` instead of launcher clicks; 5 no-change turns stop as `stuck`; IME-covered taps click the underlying control; desktop chip hidden by default with a 权限 toggle.
+
+## Primus persistence (Phase 4)
+
+The Android client now stores conversations, messages, task snapshots/events and explicitly approved memories in an app-private SQLite database (`primus.db`).
+
+- Chat supports new conversations, saved transcripts, searchable history, rename and delete.
+- Task updates are recorded as a timeline; tasks left queued/running when the process restarts are marked **Needs review** and are never automatically replayed.
+- Memories are added, edited and deleted by the user. Relevant entries are attached to typed requests using lightweight keyword matching.
+- Data remains local to this Android installation; Windows sync is reserved for Phase 5.
+- Voice-originated user transcripts are not persisted yet because the current audio protocol does not send a transcript event back to Android. Assistant `say` replies are saved.
+- Memory context is currently applied to typed requests only. Database content is protected by Android's app sandbox, not separately encrypted. Do not store secrets as memories.
+
+Architecture and verification checklist: [Phase 4 — Persistent memory and task management](docs/architecture/phase-4-memory-tasks.md).
 
 ## Layout
 

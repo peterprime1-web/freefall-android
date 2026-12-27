@@ -38,6 +38,10 @@ class Prefs(context: Context) {
         }
     }
 
+    var activeConversationId: String
+        get() = sp.getString("active_conversation_id", "") ?: ""
+        set(v) = sp.edit().putString("active_conversation_id", v).apply()
+
     var brainUrl: String
         get() = sp.getString("brain_url", DEFAULT_URL) ?: DEFAULT_URL
         set(v) = sp.edit().putString("brain_url", v.trim()).apply()
@@ -95,6 +99,10 @@ class Prefs(context: Context) {
         get() = getSecret("deepseek_key")
         set(v) = setSecret("deepseek_key", v)
 
+    var geminiKey: String
+        get() = getSecret("gemini_key")
+        set(v) = setSecret("gemini_key", v)
+
     var mimoKey: String
         get() = getSecret("mimo_key")
         set(v) = setSecret("mimo_key", v)
@@ -130,8 +138,8 @@ class Prefs(context: Context) {
 
     companion object {
         const val DEFAULT_URL = "ws://127.0.0.1:8765/v1/session"
-        const val DEFAULT_PROVIDER = "mimo:mimo-v2.6-flash"
-        const val DEFAULT_DECIDER = "openai:gpt-6-luna"
+        const val DEFAULT_PROVIDER = "gemini:gemini-2.5-flash"
+        const val DEFAULT_DECIDER = "local"
         const val DEFAULT_STT = "openai:gpt-4o-mini-transcribe"
     }
 }

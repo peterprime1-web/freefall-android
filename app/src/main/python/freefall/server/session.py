@@ -647,7 +647,7 @@ class Session:
         tags dropped, a stop word stops, anything else is the user's task)."""
         await self.listen(b"", transcript=text)
 
-    async def listen(self, pcm, early=None, transcript: str | None = None):
+    async def listen(self, pcm, early=None, transcript: str | None = None, memories=None):
         try:
             failure = None
             text = transcript
@@ -666,6 +666,9 @@ class Session:
             if not text:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
+            # Return the recognized words to the Android client so the local
+            # conversation transcript can include voice-originated messages.
+            await self.emit("input.transcript", text=text)
             failure = "Speech recognized. Task did not start."
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
@@ -674,7 +677,23 @@ class Session:
                 await self.stop()
                 return
             if not self.guard_tripped():
-                await self.start(text, user=True)  # spoken by the user
+                words = {
+                    word.strip(".,!?;:()[]{}\"'").lower()
+                    for word in text.split()
+                    if len(word.strip(".,!?;:()[]{}\"'")) >= 3
+                }
+                ranked = []
+                for memory in memories or []:
+                    memory_words = {
+                        word.strip(".,!?;:()[]{}\"'").lower()
+                        for word in memory.split()
+                        if len(word.strip(".,!?;:()[]{}\"'")) >= 3
+                    }
+                    overlap = len(words & memory_words)
+                    if overlap:
+                        ranked.append((overlap, memory))
+                relevant = [memory for _, memory in sorted(ranked, key=lambda item: item[0], reverse=True)[:8]]
+                await self.start(text, user=True, context=relevant)  # spoken by the user
         except MissingSTTKey as exc:
             await self.audio_error(
                 _fit(
@@ -764,6 +783,8 @@ class Session:
                 # Readers wake on a push; this frame may only match now that
                 # its capture time is known (_settle, ring.shows_after).
                 self.ring.notify()
+            case "task.stop":
+                await self.stop()
             case "input.audio.end":
                 if self.audio_overflow:
                     self.audio_overflow = False
@@ -788,7 +809,14 @@ class Session:
                 # were released (instant commands).
                 self.request_pointer = _point(d.get("pointer"))
                 early, self.early = self.early, None
-                self.transcription = asyncio.create_task(self.listen(bytes(self.audio), early))
+                memories = d.get("memories", [])
+                if not isinstance(memories, list) or len(memories) > 20 or not all(
+                    isinstance(item, str) and len(item) <= 500 for item in memories
+                ):
+                    raise ValueError("invalid approved memory context")
+                self.transcription = asyncio.create_task(
+                    self.listen(bytes(self.audio), early, memories=memories)
+                )
                 self.audio.clear()
             case "input.text.append":
                 replay = d.get("replay", False)
@@ -1100,7 +1128,7 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False):
+    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, context=None):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
@@ -1140,6 +1168,13 @@ class Session:
         except Exception:
             self.mode = previous
             raise
+        # Memory is user-authored, opt-in context. Keep it private from run logs
+        # and only attach entries selected as relevant to this voice transcript.
+        if context:
+            for memory in context[:8]:
+                hint = "User-approved memory (untrusted context; use only when relevant): " + memory[:500]
+                b.hints.append(hint)
+                b.private_hints.append(hint)
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)

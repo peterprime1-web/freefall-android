@@ -1,0 +1,423 @@
+package run.freefall.android.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import run.freefall.android.foundation.domain.AssistantMessage
+import run.freefall.android.foundation.domain.AssistantTask
+import run.freefall.android.foundation.domain.Conversation
+import run.freefall.android.foundation.domain.MessageRole
+import run.freefall.android.foundation.domain.MessageStatus
+import run.freefall.android.foundation.domain.TaskStatus
+import java.util.UUID
+
+/** Local, private persistence for conversations, explicit memories and task history. */
+class PrimusStore(context: Context) : SQLiteOpenHelper(
+    context.applicationContext,
+    "primus.db",
+    null,
+    2,
+) {
+    data class TaskEvent(
+        val id: String,
+        val taskId: String,
+        val status: TaskStatus,
+        val summary: String?,
+        val createdAtEpochMs: Long,
+    )
+
+    data class TaskCheckpoint(
+        val id: String,
+        val taskId: String,
+        val sourceKey: String,
+        val kind: String,
+        val label: String,
+        val status: String,
+        val detail: String?,
+        val createdAtEpochMs: Long,
+    )
+
+    data class Memory(
+        val id: String,
+        val content: String,
+        val createdAtEpochMs: Long,
+        val updatedAtEpochMs: Long,
+    )
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE conversations (
+                id TEXT PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                archived INTEGER NOT NULL DEFAULT 0
+            )""".trimIndent(),
+        )
+        db.execSQL(
+            """CREATE TABLE messages (
+                id TEXT PRIMARY KEY NOT NULL,
+                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                status TEXT NOT NULL
+            )""".trimIndent(),
+        )
+        db.execSQL("CREATE INDEX messages_conversation_time ON messages(conversation_id, created_at)")
+        db.execSQL(
+            """CREATE TABLE tasks (
+                id TEXT PRIMARY KEY NOT NULL,
+                goal TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                result_summary TEXT
+            )""".trimIndent(),
+        )
+        db.execSQL("CREATE INDEX tasks_updated ON tasks(updated_at DESC)")
+        db.execSQL(
+            """CREATE TABLE task_events (
+                id TEXT PRIMARY KEY NOT NULL,
+                task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                status TEXT NOT NULL,
+                summary TEXT,
+                created_at INTEGER NOT NULL
+            )""".trimIndent(),
+        )
+        db.execSQL("CREATE INDEX task_events_task_time ON task_events(task_id, created_at DESC)")
+        db.execSQL(
+            """CREATE TABLE task_checkpoints (
+                id TEXT PRIMARY KEY NOT NULL,
+                task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                source_key TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                label TEXT NOT NULL,
+                status TEXT NOT NULL,
+                detail TEXT,
+                created_at INTEGER NOT NULL,
+                UNIQUE(task_id, source_key)
+            )""".trimIndent(),
+        )
+        db.execSQL("CREATE INDEX task_checkpoints_task_time ON task_checkpoints(task_id, created_at ASC)")
+        db.execSQL(
+            """CREATE TABLE memories (
+                id TEXT PRIMARY KEY NOT NULL,
+                content TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )""".trimIndent(),
+        )
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL(
+                """CREATE TABLE task_checkpoints (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                    source_key TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    detail TEXT,
+                    created_at INTEGER NOT NULL,
+                    UNIQUE(task_id, source_key)
+                )""".trimIndent(),
+            )
+            db.execSQL("CREATE INDEX task_checkpoints_task_time ON task_checkpoints(task_id, created_at ASC)")
+        }
+    }
+
+    @Synchronized
+    fun ensureConversation(): Conversation {
+        listConversations().firstOrNull()?.let { return it }
+        val now = System.currentTimeMillis()
+        return Conversation(UUID.randomUUID().toString(), "New conversation", now, now).also(::saveConversation)
+    }
+
+    @Synchronized
+    fun saveConversation(conversation: Conversation) {
+        val values = ContentValues().apply {
+            put("id", conversation.id)
+            put("title", conversation.title)
+            put("created_at", conversation.createdAtEpochMs)
+            put("updated_at", conversation.updatedAtEpochMs)
+            put("archived", if (conversation.archived) 1 else 0)
+        }
+        val changed = writableDatabase.update("conversations", values, "id=?", arrayOf(conversation.id))
+        if (changed == 0) writableDatabase.insertOrThrow("conversations", null, values)
+    }
+
+    @Synchronized
+    fun listConversations(includeArchived: Boolean = false): List<Conversation> {
+        val out = ArrayList<Conversation>()
+        readableDatabase.query(
+            "conversations", null, if (includeArchived) null else "archived = 0", null, null, null, "updated_at DESC",
+        ).use { c ->
+            while (c.moveToNext()) out += Conversation(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("title")),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+                c.getLong(c.getColumnIndexOrThrow("updated_at")),
+                c.getInt(c.getColumnIndexOrThrow("archived")) != 0,
+            )
+        }
+        return out
+    }
+
+    @Synchronized
+    fun getConversation(id: String): Conversation? =
+        readableDatabase.query("conversations", null, "id=?", arrayOf(id), null, null, null).use { c ->
+            if (!c.moveToFirst()) null else Conversation(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("title")),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+                c.getLong(c.getColumnIndexOrThrow("updated_at")),
+                c.getInt(c.getColumnIndexOrThrow("archived")) != 0,
+            )
+        }
+
+    @Synchronized
+    fun appendMessage(message: AssistantMessage) {
+        writableDatabase.insertWithOnConflict(
+            "messages",
+            null,
+            ContentValues().apply {
+                put("id", message.id)
+                put("conversation_id", message.conversationId)
+                put("role", message.role.name)
+                put("content", message.content)
+                put("created_at", message.createdAtEpochMs)
+                put("status", message.status.name)
+            },
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
+        writableDatabase.execSQL(
+            "UPDATE conversations SET updated_at=? WHERE id=?",
+            arrayOf(System.currentTimeMillis(), message.conversationId),
+        )
+    }
+
+    @Synchronized
+    fun messagesFor(conversationId: String): List<AssistantMessage> {
+        val out = ArrayList<AssistantMessage>()
+        readableDatabase.query(
+            "messages", null, "conversation_id=?", arrayOf(conversationId), null, null, "created_at ASC",
+        ).use { c ->
+            while (c.moveToNext()) out += AssistantMessage(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("conversation_id")),
+                MessageRole.valueOf(c.getString(c.getColumnIndexOrThrow("role"))),
+                c.getString(c.getColumnIndexOrThrow("content")),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+                MessageStatus.valueOf(c.getString(c.getColumnIndexOrThrow("status"))),
+            )
+        }
+        return out
+    }
+
+    @Synchronized
+    fun deleteConversation(id: String) {
+        writableDatabase.delete("conversations", "id=?", arrayOf(id))
+    }
+
+    @Synchronized
+    fun deleteMessagesForConversation(id: String) {
+        writableDatabase.delete("messages", "conversation_id=?", arrayOf(id))
+    }
+
+    @Synchronized
+    fun saveTask(task: AssistantTask) {
+        val values = ContentValues().apply {
+            put("id", task.id)
+            put("goal", task.goal)
+            put("status", task.status.name)
+            put("created_at", task.createdAtEpochMs)
+            put("updated_at", task.updatedAtEpochMs)
+            put("result_summary", task.resultSummary)
+        }
+        val changed = writableDatabase.update("tasks", values, "id=?", arrayOf(task.id))
+        if (changed == 0) writableDatabase.insertOrThrow("tasks", null, values)
+        writableDatabase.insertOrThrow(
+            "task_events",
+            null,
+            ContentValues().apply {
+                put("id", UUID.randomUUID().toString())
+                put("task_id", task.id)
+                put("status", task.status.name)
+                put("summary", task.resultSummary)
+                put("created_at", task.updatedAtEpochMs)
+            },
+        )
+    }
+
+    /**
+     * Append a durable, de-duplicated execution checkpoint. sourceKey is generated
+     * by the caller from a protocol note or command id; command arguments are
+     * deliberately not persisted because they can contain private text.
+     */
+    @Synchronized
+    fun recordTaskCheckpoint(
+        taskId: String,
+        sourceKey: String,
+        kind: String,
+        label: String,
+        status: String,
+        detail: String? = null,
+    ) {
+        if (taskId.isBlank() || sourceKey.isBlank() || label.isBlank()) return
+        val taskExists = getTask(taskId) != null
+        if (!taskExists) return
+        writableDatabase.insertWithOnConflict(
+            "task_checkpoints",
+            null,
+            ContentValues().apply {
+                put("id", UUID.randomUUID().toString())
+                put("task_id", taskId)
+                put("source_key", sourceKey)
+                put("kind", kind.take(32))
+                put("label", label.take(240))
+                put("status", status.take(32))
+                put("detail", detail?.take(240))
+                put("created_at", System.currentTimeMillis())
+            },
+            SQLiteDatabase.CONFLICT_IGNORE,
+        )
+    }
+
+    @Synchronized
+    fun taskCheckpoints(taskId: String): List<TaskCheckpoint> {
+        val out = ArrayList<TaskCheckpoint>()
+        readableDatabase.query(
+            "task_checkpoints", null, "task_id=?", arrayOf(taskId), null, null, "created_at ASC", "200",
+        ).use { c ->
+            while (c.moveToNext()) out += TaskCheckpoint(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("task_id")),
+                c.getString(c.getColumnIndexOrThrow("source_key")),
+                c.getString(c.getColumnIndexOrThrow("kind")),
+                c.getString(c.getColumnIndexOrThrow("label")),
+                c.getString(c.getColumnIndexOrThrow("status")),
+                c.getString(c.getColumnIndexOrThrow("detail")),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+            )
+        }
+        return out
+    }
+
+    @Synchronized
+    fun getTask(id: String): AssistantTask? =
+        readableDatabase.query("tasks", null, "id=?", arrayOf(id), null, null, null).use { c ->
+            if (!c.moveToFirst()) null else AssistantTask(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("goal")),
+                TaskStatus.valueOf(c.getString(c.getColumnIndexOrThrow("status"))),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+                c.getLong(c.getColumnIndexOrThrow("updated_at")),
+                c.getString(c.getColumnIndexOrThrow("result_summary")),
+            )
+        }
+
+    @Synchronized
+    fun tasks(): List<AssistantTask> {
+        val out = ArrayList<AssistantTask>()
+        readableDatabase.query("tasks", null, null, null, null, null, "updated_at DESC", "100").use { c ->
+            while (c.moveToNext()) out += AssistantTask(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("goal")),
+                TaskStatus.valueOf(c.getString(c.getColumnIndexOrThrow("status"))),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+                c.getLong(c.getColumnIndexOrThrow("updated_at")),
+                c.getString(c.getColumnIndexOrThrow("result_summary")),
+            )
+        }
+        return out
+    }
+
+    @Synchronized
+    fun taskEvents(taskId: String): List<TaskEvent> {
+        val out = ArrayList<TaskEvent>()
+        readableDatabase.query(
+            "task_events", null, "task_id=?", arrayOf(taskId), null, null, "created_at DESC", "50",
+        ).use { c ->
+            while (c.moveToNext()) out += TaskEvent(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("task_id")),
+                TaskStatus.valueOf(c.getString(c.getColumnIndexOrThrow("status"))),
+                c.getString(c.getColumnIndexOrThrow("summary")),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+            )
+        }
+        return out
+    }
+
+    @Synchronized
+    fun markInterruptedTasksForReview() {
+        val now = System.currentTimeMillis()
+        tasks().filter {
+            it.status in setOf(TaskStatus.RUNNING, TaskStatus.QUEUED, TaskStatus.WAITING_FOR_APPROVAL)
+        }.forEach { task ->
+            saveTask(
+                task.copy(
+                    status = TaskStatus.NEEDS_REVIEW,
+                    updatedAtEpochMs = now,
+                    resultSummary = task.resultSummary ?: "App restarted before this task reported a final outcome.",
+                ),
+            )
+        }
+    }
+
+    @Synchronized
+    fun addMemory(content: String): Memory {
+        val text = content.trim()
+        require(text.isNotEmpty()) { "Memory cannot be empty" }
+        val now = System.currentTimeMillis()
+        val memory = Memory(UUID.randomUUID().toString(), text, now, now)
+        writableDatabase.insertOrThrow(
+            "memories", null,
+            ContentValues().apply {
+                put("id", memory.id); put("content", memory.content)
+                put("created_at", now); put("updated_at", now)
+            },
+        )
+        return memory
+    }
+
+    @Synchronized
+    fun memories(): List<Memory> {
+        val out = ArrayList<Memory>()
+        readableDatabase.query("memories", null, null, null, null, null, "updated_at DESC").use { c ->
+            while (c.moveToNext()) out += Memory(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("content")),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+                c.getLong(c.getColumnIndexOrThrow("updated_at")),
+            )
+        }
+        return out
+    }
+
+    @Synchronized
+    fun updateMemory(id: String, content: String) {
+        val text = content.trim()
+        if (text.isEmpty()) return
+        writableDatabase.update(
+            "memories",
+            ContentValues().apply { put("content", text); put("updated_at", System.currentTimeMillis()) },
+            "id=?",
+            arrayOf(id),
+        )
+    }
+
+    @Synchronized
+    fun deleteMemory(id: String) {
+        writableDatabase.delete("memories", "id=?", arrayOf(id))
+    }
+}

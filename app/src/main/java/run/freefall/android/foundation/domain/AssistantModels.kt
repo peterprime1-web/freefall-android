@@ -59,6 +59,8 @@ enum class TaskStatus {
     SUCCEEDED,
     FAILED,
     CANCELLED,
+    /** A process ended before the runtime reported a final outcome; never auto-resume. */
+    NEEDS_REVIEW,
 }
 
 data class AssistantTask(
