@@ -971,27 +971,28 @@ class MainActivity : Activity(), AgentBus.Listener {
                 showFileActions(entry, tree, directory, ancestors)
             }
         }
+        val revoke = action("Revoke folder access", Color.parseColor("#FCEDEA"), Color.parseColor("#A33E32"), Color.parseColor("#E8C9C3"))
+        layout.addView(revoke, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(40)).apply {
+            topMargin = d(6)
+        })
         val dialog = android.app.AlertDialog.Builder(this)
             .setTitle(folderName)
             .setView(layout)
-            .setNeutralButton(if (ancestors.isNotEmpty()) "Up" else "Close") { _, _ ->
+            .setNeutralButton(if (ancestors.isNotEmpty()) "Up" else "Change folder") { _, _ ->
                 if (ancestors.isNotEmpty()) showFileDirectory(tree, ancestors.last(), ancestors.dropLast(1))
+                else pickFileFolder()
             }
             .setNegativeButton("Close", null)
             .create()
-        dialog.setOnShowListener {
-            val revoke = action("Revoke folder access", Color.parseColor("#FCEDEA"), Color.parseColor("#A33E32"), Color.parseColor("#E8C9C3"))
-            (layout.parent as? android.view.ViewGroup)?.addView(revoke)
-            revoke.setOnClickListener {
-                runCatching {
-                    contentResolver.releasePersistableUriPermission(
-                        tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                    )
-                }
-                prefs.fileTreeUri = ""
-                dialog.dismiss()
-                toast("Folder access revoked")
+        revoke.setOnClickListener {
+            runCatching {
+                contentResolver.releasePersistableUriPermission(
+                    tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
             }
+            prefs.fileTreeUri = ""
+            dialog.dismiss()
+            toast("Folder access revoked")
         }
         dialog.show()
     }
