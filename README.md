@@ -4,7 +4,7 @@ English · [中文](README.zh-CN.md)
 
 Primus is the Android application in the unified Primus assistant ecosystem. It builds on the upstream [Freefall voice and screen agent](https://github.com/walidboulanouar/freefall). One APK bundles **both sides**:
 
-- **client (Kotlin)**: screen capture, push-to-talk / continuous conversation / offline wake word, English-preferred Android TTS, `computer.commands` execution through AccessibilityService or Shizuku, a four-tab UI and an optional overlay;
+- **client (Kotlin)**: screen capture, push-to-talk / continuous conversation / offline wake word, English-preferred Android TTS, `computer.commands` execution through AccessibilityService or Shizuku, a five-tab UI and an optional overlay;
 - **brain (Python 3.13 / Chaquopy)**: upstream `freefall serve` (v0.3.0 plus upstream main fixes through `6557f21`, MIT) with Android patches, running in-app on `127.0.0.1:8765`. No computer is required.
 
 ```
@@ -184,7 +184,7 @@ app/src/main/java/run/freefall/android/
   OverlayController.kt     optional chip / bubble / confirm pill / drawing layer
   ScreenCapture.kt         MediaProjection → JPEG frames
   VoiceRecorder.kt         24 kHz PCM16 recorder
-  MainActivity.kt          four tabs + permissions/keep-alive/chip toggle
+  MainActivity.kt          chat, files, settings, safety and activity tabs
 app/src/main/python/freefall/  upstream package + Android patches
 app/src/main/python/freefall_android.py  Kotlin↔Python bridge
 ```
