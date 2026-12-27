@@ -77,6 +77,8 @@ interface BrainListener {
     fun onTranscript(text: String) {}
     fun onTask(taskId: String, state: String, title: String, notes: List<String>) {}
     fun onCommands(cmds: List<WireCommand>) {}
+    fun onFileRequest(requestId: String, request: JSONObject) {}
+    fun onFileCancel(requestId: String) {}
     fun onConfirmRequest(confirmId: String, summary: String, countdownS: Double) {}
     fun onSafety(cmdId: String, target: Pair<Double, Double>?, risk: Double?, outcome: String?, withdrawn: Boolean) {}
     fun onAxQuery(queryId: String?, app: String?) {}
@@ -291,6 +293,13 @@ class BrainClient(
         sendRaw("confirm.reply", JSONObject().put("confirm_id", confirmId).put("approved", approved))
     }
 
+    fun sendFileResult(requestId: String, ok: Boolean, output: String = "", error: String = "") {
+        val data = JSONObject().put("request_id", requestId).put("ok", ok)
+        if (ok) data.put("output", output.take(12_000))
+        else data.put("error", error.take(500))
+        sendRaw("file.result", data)
+    }
+
     fun sendNack(scope: String, cmdIds: List<String>, released: List<String> = emptyList()) {
         sendRaw(
             "computer.input.nack",
@@ -384,6 +393,8 @@ class BrainClient(
                 else d.optStringOrNull("notes")?.let { notes.add(it) }
                 listener.onTask(d.opt("task_id")?.toString() ?: "", d.optString("state", ""), d.optString("title", ""), notes)
             }
+            "file.request" -> listener.onFileRequest(d.optString("request_id"), d)
+            "file.cancel" -> listener.onFileCancel(d.optString("request_id"))
             "computer.commands" -> {
                 val arr = d.optJSONArray("cmds") ?: JSONArray()
                 val cmds = ArrayList<WireCommand>()
