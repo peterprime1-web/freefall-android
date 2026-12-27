@@ -222,6 +222,9 @@ class BrainClient(
 
     fun sendTextRequest(text: String) = sendRaw("input.text.append", JSONObject().put("text", text))
 
+    /** Explicitly cancel the active planner task without closing the session. */
+    fun sendTaskStop() = sendRaw("task.stop", JSONObject())
+
     fun sendFrame(seq: Int, jpeg: ByteArray, width: Int, height: Int, captured: Double, scale: Double) {
         val ts = now()
         sendBinary(Media.pack(Media.KIND_SCREEN_FRAME, ts, seq, jpeg))
