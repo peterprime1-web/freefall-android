@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -24,6 +25,8 @@ import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.RadioButton
@@ -66,26 +69,36 @@ class MainActivity : Activity(), AgentBus.Listener {
         private val FIELD = Color.parseColor("#FFFFFF")
         private val BORDER = Color.parseColor("#D8D4CA")
         private val TEXT = Color.parseColor("#24221F")
-        private val MUTED = Color.parseColor("#77736A")
-        private val ACCENT = Color.parseColor("#C4633F")
+        private val MUTED = Color.parseColor("#6B675F")
+        private val ACCENT = Color.parseColor("#AE5130")
         private val ACCENT_SOFT = Color.parseColor("#F4E4DC")
         private val OK_GREEN = Color.parseColor("#27865B")
-        private val WARN = Color.parseColor("#B56B2A")
+        private val WARN = Color.parseColor("#9A581F")
+        private val CHIP = Color.parseColor("#F1EFE9")
+        private val DANGER = Color.parseColor("#A33E32")
+        private val DANGER_SOFT = Color.parseColor("#FCEDEA")
+        private val DANGER_STROKE = Color.parseColor("#E8C9C3")
+        private const val OPENAI_STT = "openai:gpt-4o-mini-transcribe"
+        private const val NO_FILE_HISTORY = "No changes yet."
 
         private val TAB_TITLES = listOf("Chat", "Files", "Settings", "Safety", "Activity")
-        private val TAB_SUBS = listOf(
-            "Your assistant",
-            "Browse and manage approved files",
-            "Configure Primus",
-            "Control what Primus can do",
-            "What Primus has been doing",
+        private val TAB_ICONS = listOf(
+            R.drawable.ic_chat, R.drawable.ic_folder, R.drawable.ic_settings,
+            R.drawable.ic_shield, R.drawable.ic_activity,
         )
     }
 
     private lateinit var prefs: Prefs
     private lateinit var store: PrimusStore
-    private lateinit var chatTranscript: TextView
-    private lateinit var taskHistoryText: TextView
+    private lateinit var chatList: LinearLayout
+    private lateinit var chatScroll: ScrollView
+    private lateinit var setupCard: LinearLayout
+    private lateinit var sessionText: TextView
+    private lateinit var sessionHint: TextView
+    private lateinit var voiceKeyHint: TextView
+    private lateinit var taskList: LinearLayout
+    private var startRequested = false
+    private var pendingSend = false
     private lateinit var fileAccessStatus: TextView
     private lateinit var fileHistoryText: TextView
     private var currentConversationId: String = ""
@@ -94,12 +107,8 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var modeDesc: TextView
     private lateinit var consentCheck: CheckBox
     private lateinit var speakCheck: CheckBox
-    private lateinit var statusText: TextView
-    private lateinit var infoText: TextView
     private lateinit var logText: TextView
-    private lateinit var startBtn: TextView
     private lateinit var stopBtn: TextView
-    private lateinit var setupHint: TextView
     private lateinit var pttBtn: TextView
     private lateinit var continuousBtn: TextView
     private lateinit var wakeBtn: TextView
@@ -117,12 +126,13 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var extraEnvInput: EditText
     private lateinit var maxTurnsInput: EditText
     private var approvalStatusView: TextView? = null
-    private lateinit var headerSub: TextView
+    private val approvalTick = object : Runnable { override fun run() { renderTemporaryApproval() } }
     private lateinit var headerStatus: TextView
     private lateinit var screens: List<View>
-    private lateinit var navItems: List<TextView>
+    private lateinit var navItems: List<LinearLayout>
     private var selectedTab = 0
     private val permStatus = HashMap<String, TextView>()
+    private val permButtons = HashMap<String, TextView>()
     private val logBuffer = StringBuilder()
     private val shizukuListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
         if (requestCode == REQ_SHIZUKU) {
@@ -144,6 +154,13 @@ class MainActivity : Activity(), AgentBus.Listener {
             if (strokeColor != null) setStroke((strokeDp * dp).toInt().coerceAtLeast(1), strokeColor)
         }
 
+    /** Pressed-state feedback for the custom flat controls. */
+    private fun ripple(radiusDp: Float = 12f): RippleDrawable = RippleDrawable(
+        android.content.res.ColorStateList.valueOf(Color.parseColor("#22000000")),
+        null,
+        rounded(Color.WHITE, radiusDp),
+    )
+
     private fun textView(text: String, sizeSp: Float, color: Int, bold: Boolean = false): TextView =
         TextView(this).apply {
             this.text = text
@@ -160,6 +177,8 @@ class MainActivity : Activity(), AgentBus.Listener {
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = rounded(bg, 12f, stroke)
+            foreground = ripple()
+            minHeight = d(48)
             setPadding(d(14), d(10), d(14), d(10))
             isClickable = true
             isFocusable = true
@@ -199,6 +218,9 @@ class MainActivity : Activity(), AgentBus.Listener {
         runCatching { Shizuku.addRequestPermissionResultListener(shizukuListener) }
         updatePerms()
         refreshFileHistory()
+        renderSessionHint()
+        renderTemporaryApproval()
+        renderConversation()
     }
 
     override fun onPause() {
@@ -232,20 +254,15 @@ class MainActivity : Activity(), AgentBus.Listener {
             setBackgroundColor(BG)
         }
 
-        // Header with a live status pill visible on every tab.
+        // Header: the status pill is visible on every tab and doubles as Start / Pause.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(d(18), d(16), d(18), d(12))
+            setPadding(d(18), d(8), d(14), d(8))
         }
-        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(textView("Primus", 24f, TEXT, bold = true))
-        headerSub = textView(TAB_SUBS[0], 12f, MUTED)
-        titles.addView(headerSub)
-        header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        headerStatus = textView("Offline", 12f, MUTED, bold = true).apply {
-            background = rounded(Color.parseColor("#F1EFE9"), 20f, BORDER)
-            setPadding(d(12), d(6), d(12), d(6))
+        header.addView(textView("Primus", 22f, TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        headerStatus = action("● Offline", CHIP, MUTED, BORDER).apply {
+            setOnClickListener { toggleSession() }
         }
         header.addView(headerStatus)
         root.addView(header)
@@ -259,30 +276,27 @@ class MainActivity : Activity(), AgentBus.Listener {
             )
         }
         root.addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(divider())
 
-        root.addView(
-            View(this).apply { setBackgroundColor(CARD_STROKE) },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(1)),
-        )
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#F1EFE9"))
-            setPadding(d(8), d(8), d(8), d(8))
+            setBackgroundColor(CARD)
+            setPadding(d(4), d(4), d(4), d(4))
         }
         navItems = TAB_TITLES.mapIndexed { i, title ->
-            val item = textView(title, 13f, MUTED, bold = true).apply {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(0, d(10), 0, d(10))
+                minimumHeight = d(56)
                 isClickable = true
+                isFocusable = true
+                contentDescription = "$title tab"
+                foreground = ripple()
+                addView(ImageView(this@MainActivity).apply { setImageResource(TAB_ICONS[i]) }, LinearLayout.LayoutParams(d(22), d(22)))
+                addView(textView(title, 12f, MUTED, bold = true).apply { gravity = Gravity.CENTER })
                 setOnClickListener { showTab(i) }
             }
-            nav.addView(
-                item,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = d(4)
-                    marginEnd = d(4)
-                },
-            )
+            nav.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             item
         }
         root.addView(nav)
@@ -292,14 +306,19 @@ class MainActivity : Activity(), AgentBus.Listener {
     private fun showTab(index: Int) {
         val i = index.coerceIn(0, screens.size - 1)
         selectedTab = i
+        currentFocus?.let {
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken, 0)
+        }
         screens.forEachIndexed { n, v -> v.visibility = if (n == i) View.VISIBLE else View.GONE }
         navItems.forEachIndexed { n, item ->
-            val selected = n == i
-            item.setTextColor(if (selected) TEXT else MUTED)
-            item.background = if (selected) rounded(ACCENT_SOFT, 12f) else null
+            val color = if (n == i) ACCENT else MUTED
+            (item.getChildAt(0) as ImageView).setColorFilter(color)
+            (item.getChildAt(1) as TextView).setTextColor(color)
+            item.background = if (n == i) rounded(ACCENT_SOFT, 12f) else null
+            item.isSelected = n == i
         }
-        headerSub.text = TAB_SUBS[i]
         if (i == 1) refreshFileHistory()
+        if (i == 0) updateSetupCard()
     }
 
     private fun screen(build: LinearLayout.() -> Unit): View {
@@ -309,7 +328,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         }
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(d(16), d(10), d(16), d(28))
+            setPadding(d(16), d(4), d(16), d(28))
             build()
         }
         scroll.addView(
@@ -319,402 +338,435 @@ class MainActivity : Activity(), AgentBus.Listener {
         return scroll
     }
 
+    private fun screenTitle(title: String, detail: String): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(d(4), d(8), d(4), d(14))
+        addView(textView(title, 24f, TEXT, bold = true))
+        addView(textView(detail, 14f, MUTED).apply { setPadding(0, d(4), 0, 0) })
+    }
+
+    private fun sectionTitle(title: String): TextView =
+        textView(title, 16f, TEXT, bold = true).apply { setPadding(0, 0, 0, d(6)) }
+
+    private fun divider(): View = View(this).apply {
+        setBackgroundColor(CARD_STROKE)
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(1))
+    }
+
+    private fun fill(topDp: Int = 8): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = d(topDp)
+        }
+
+    private fun beside(startDp: Int = 8): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = d(startDp)
+        }
+
+    /** A header that shows and hides its content, so rarely used options stay out of the way. */
+    private fun LinearLayout.collapsible(title: String, build: LinearLayout.() -> Unit) {
+        val body = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            build()
+        }
+        val toggle = action("$title  ▾", CHIP, TEXT, BORDER)
+        toggle.setOnClickListener {
+            val open = body.visibility != View.VISIBLE
+            body.visibility = if (open) View.VISIBLE else View.GONE
+            toggle.text = if (open) "$title  ▴" else "$title  ▾"
+        }
+        addView(toggle, fill(0))
+        addView(body, fill())
+    }
+
     // ------------------------------------------------------------ Chat tab
 
-    private fun screenRun(): View = screen {
-        // A calm, conversation-first home. Setup and service controls stay secondary.
-        addView(LinearLayout(this@MainActivity).apply {
+    private fun screenRun(): View {
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(d(4), d(18), d(4), d(16))
-            addView(textView("Good to see you.", 26f, TEXT, bold = true))
-            addView(textView(
-                "What would you like help with today?",
-                15f, MUTED,
-            ).apply { setPadding(0, d(5), 0, 0) })
+            setBackgroundColor(BG)
+        }
+
+        // Conversation toolbar.
+        page.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(d(16), 0, d(14), d(6))
+            val info = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            sessionText = textView("Not started", 13f, TEXT, bold = true)
+            sessionHint = textView("", 12f, MUTED)
+            info.addView(sessionText)
+            info.addView(sessionHint)
+            info.setOnClickListener { showTab(3) }
+            addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(action("History", CHIP, TEXT, BORDER).apply { setOnClickListener { showConversationHistory() } }, beside())
+            addView(action("+ New", ACCENT_SOFT, ACCENT).apply { setOnClickListener { createNewConversation() } }, beside(6))
+        })
+        page.addView(divider())
+
+        // Messages take all the free space; the composer stays at the bottom.
+        chatScroll = ScrollView(this).apply { isFillViewport = true }
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(14), d(10), d(14), d(10))
+        }
+        setupCard = card { }
+        column.addView(setupCard)
+        chatList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(chatList)
+        chatScroll.addView(column)
+        page.addView(chatScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // Voice toggles and Stop.
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(d(12), d(6), d(12), 0)
+        }
+        continuousBtn = action("Hands-free", CHIP, TEXT, BORDER).apply {
+            setOnClickListener {
+                withRunningService { if (AgentBus.state.continuous) it.stopContinuous() else it.startContinuous() }
+            }
+        }
+        wakeBtn = action("“Hey Primus”", CHIP, TEXT, BORDER).apply {
+            setOnClickListener {
+                withRunningService { if (AgentBus.state.wake) it.stopWakeWord() else it.startWakeWord() }
+            }
+        }
+        stopBtn = action("■ Stop task", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+            visibility = View.GONE
+            setOnClickListener {
+                val stopped = FreefallService.instance?.stopCurrentTask() == true
+                toast(if (stopped) "Stopping current task…" else "No active task to stop")
+            }
+        }
+        chips.addView(continuousBtn)
+        chips.addView(wakeBtn, beside())
+        chips.addView(stopBtn, beside())
+        page.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chips)
         })
 
-        addView(card {
-            val heading = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(textView("Conversation", 13f, TEXT, bold = true),
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(action("New chat", ACCENT_SOFT, ACCENT, BORDER).apply {
-                    setOnClickListener { createNewConversation() }
-                })
-                addView(action("History", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
-                    setOnClickListener { showConversationHistory() }
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = d(6)
-                })
-            }
-            addView(heading)
-            chatTranscript = textView("Your messages will appear here.", 14f, TEXT).apply {
-                setPadding(d(2), d(12), d(2), d(4))
-                setLineSpacing(d(3).toFloat(), 1.05f)
-            }
-            addView(chatTranscript)
-        })
-        addView(card {
-            addView(textView("Start with a message", 13f, MUTED, bold = true))
-            input = EditText(this@MainActivity).apply {
-                hint = "Message Primus…"
-                setHintTextColor(MUTED)
-                setTextColor(TEXT)
-                textSize = 16f
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                minLines = 4
-                maxLines = 7
-                gravity = Gravity.TOP or Gravity.START
-                background = rounded(Color.parseColor("#FAF9F6"), 14f, BORDER)
-                setPadding(d(14), d(14), d(14), d(14))
-                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-                setOnEditorActionListener { _, actionId, _ ->
-                    if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
-                        sendTyped()
+        // Composer.
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            setPadding(d(12), d(8), d(12), d(10))
+        }
+        input = EditText(this).apply {
+            hint = "Message Primus…"
+            setHintTextColor(MUTED)
+            setTextColor(TEXT)
+            textSize = 16f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            minHeight = d(52)
+            maxLines = 5
+            background = rounded(FIELD, 26f, BORDER)
+            setPadding(d(18), d(14), d(18), d(14))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = updateComposer()
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+        }
+        composer.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        pttBtn = roundButton(R.drawable.ic_mic, "Hold to talk").apply {
+            setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        val svc = FreefallService.instance
+                        if (svc != null && AgentBus.state.running) {
+                            v.alpha = 0.6f
+                            svc.startTalk()
+                            toast("Listening… release to send")
+                        } else {
+                            toggleSession()
+                        }
                         true
-                    } else false
-                }
-            }
-            addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = d(10)
-            })
-            val actions = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, d(10), 0, 0)
-            }
-            pttBtn = action("Hold to talk", ACCENT_SOFT, ACCENT, BORDER).apply {
-                setOnTouchListener { v, e ->
-                    when (e.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            v.alpha = 0.7f
-                            val svc = FreefallService.instance
-                            if (svc != null && AgentBus.state.running) svc.startTalk() else toast("Start Primus first")
-                            true
-                        }
-                        MotionEvent.ACTION_UP -> {
-                            v.alpha = 1f
-                            v.performClick()
-                            FreefallService.instance?.takeIf { AgentBus.state.running }?.stopTalk()
-                            true
-                        }
-                        MotionEvent.ACTION_CANCEL -> {
-                            v.alpha = 1f
-                            FreefallService.instance?.takeIf { AgentBus.state.running }?.stopTalk()
-                            true
-                        }
-                        else -> false
                     }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.alpha = 1f
+                        if (e.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                        FreefallService.instance?.takeIf { AgentBus.state.running }?.stopTalk()
+                        true
+                    }
+                    else -> false
                 }
-                setOnClickListener {}
             }
-            actions.addView(pttBtn, LinearLayout.LayoutParams(0, d(48), 1f))
-            sendBtn = action("Send  ↑", ACCENT, Color.WHITE).apply {
-                setOnClickListener { sendTyped() }
-            }
-            actions.addView(sendBtn, LinearLayout.LayoutParams(0, d(48), 1f).apply {
-                marginStart = d(8)
-            })
-            addView(actions)
-            addView(textView(
-                "Hold the voice button to speak. Send a message with the arrow.",
-                11f, MUTED,
-            ).apply { setPadding(0, d(9), 0, 0) })
-        })
+            setOnClickListener {}
+        }
+        sendBtn = roundButton(R.drawable.ic_send, "Send message").apply {
+            visibility = View.GONE
+            setOnClickListener { sendTyped() }
+        }
+        val size = LinearLayout.LayoutParams(d(52), d(52)).apply { marginStart = d(8) }
+        composer.addView(pttBtn, size)
+        composer.addView(sendBtn, LinearLayout.LayoutParams(size))
+        page.addView(composer)
+        return page
+    }
 
-        addView(textView("A few ways to get started", 14f, TEXT, bold = true).apply {
-            setPadding(d(4), d(12), d(4), d(8))
-        })
-        addView(card {
-            val suggestions = listOf(
-                "Help me organise my day" to "Help me organise my day.",
-                "Explain something to me" to "Explain this topic to me in simple terms: ",
-                "Understand what's on my screen" to "Look at my current screen and explain what is happening.",
-            )
-            suggestions.forEachIndexed { index, pair ->
-                val item = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(d(4), d(12), d(4), d(12))
-                    isClickable = true
-                    isFocusable = true
-                    background = rounded(Color.TRANSPARENT, 10f)
-                    addView(textView(pair.first, 14f, TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(textView("›", 22f, MUTED))
-                    setOnClickListener {
-                        input.setText(pair.second)
-                        input.setSelection(input.text.length)
-                        input.requestFocus()
-                    }
-                }
-                addView(item)
-                if (index != suggestions.lastIndex) addView(View(this@MainActivity).apply {
-                    setBackgroundColor(CARD_STROKE)
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(1)))
-            }
-        })
+    /** A circular accent button with a white icon. */
+    private fun roundButton(icon: Int, label: String): TextView = TextView(this).apply {
+        background = rounded(ACCENT, 26f)
+        foreground = ripple(26f)
+        contentDescription = label
+        isClickable = true
+        isFocusable = true
+        val drawable = getDrawable(icon)!!.mutate().apply {
+            setTint(Color.WHITE)
+            setBounds(0, 0, d(24), d(24))
+        }
+        setCompoundDrawables(drawable, null, null, null)
+        setPadding(d(14), 0, 0, 0)
+        gravity = Gravity.CENTER_VERTICAL
+    }
 
-        addView(card {
-            val top = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            top.addView(textView("Primus status", 13f, TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            statusText = textView("Offline", 12f, MUTED, bold = true)
-            top.addView(statusText)
-            addView(top)
-            infoText = textView("Start Primus when you're ready. Your safety settings stay in effect.", 12f, MUTED).apply {
-                setPadding(0, d(5), 0, d(10))
-            }
-            addView(infoText)
-            val controls = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            startBtn = action("Start Primus", ACCENT, Color.WHITE).apply {
-                setOnClickListener {
-                    val st = AgentBus.state
-                    val svc = FreefallService.instance
-                    when {
-                        !st.running -> startFlow()
-                        st.paused -> svc?.resumeAgent()
-                        else -> svc?.pauseAgent()
-                    }
-                }
-            }
-            stopBtn = action("Stop", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
-                setOnClickListener {
-                    if (AgentBus.state.running) {
-                        startService(Intent(this@MainActivity, FreefallService::class.java).setAction(FreefallService.ACTION_STOP))
-                        AgentBus.log("Stopping Primus…")
-                    } else {
-                        stopService(Intent(this@MainActivity, FreefallService::class.java))
-                    }
-                }
-            }
-            controls.addView(startBtn, LinearLayout.LayoutParams(0, d(46), 1f))
-            controls.addView(stopBtn, LinearLayout.LayoutParams(0, d(46), 1f).apply { marginStart = d(8) })
-            addView(controls)
-            val voiceOptions = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, d(10), 0, 0)
-            }
-            continuousBtn = action("Continuous · Off", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
-                setOnClickListener {
-                    val svc = FreefallService.instance
-                    if (svc == null || !AgentBus.state.running) {
-                        toast("Start Primus first")
-                        return@setOnClickListener
-                    }
-                    if (AgentBus.state.continuous) svc.stopContinuous() else svc.startContinuous()
-                }
-            }
-            wakeBtn = action("Wake word · Off", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
-                setOnClickListener {
-                    val svc = FreefallService.instance
-                    if (svc == null || !AgentBus.state.running) {
-                        toast("Start Primus first")
-                        return@setOnClickListener
-                    }
-                    if (AgentBus.state.wake) svc.stopWakeWord() else svc.startWakeWord()
-                }
-            }
-            voiceOptions.addView(continuousBtn, LinearLayout.LayoutParams(0, d(42), 1f))
-            voiceOptions.addView(wakeBtn, LinearLayout.LayoutParams(0, d(42), 1f).apply { marginStart = d(8) })
-            addView(voiceOptions)
-            addView(textView(
-                "Push to talk: hold while speaking. Continuous: speak naturally and pause to send. Wake word: say “Hey Primus”.",
-                11f, MUTED,
-            ).apply { setPadding(0, d(8), 0, 0) })
-        })
+    private fun updateComposer() {
+        if (!::sendBtn.isInitialized) return
+        val typing = input.text.isNotBlank()
+        sendBtn.visibility = if (typing) View.VISIBLE else View.GONE
+        pttBtn.visibility = if (typing) View.GONE else View.VISIBLE
+    }
+
+    private fun withRunningService(block: (FreefallService) -> Unit) {
+        val svc = FreefallService.instance
+        if (svc == null || !AgentBus.state.running) toggleSession() else block(svc)
+    }
+
+    private fun toggleSession() {
+        val st = AgentBus.state
+        val svc = FreefallService.instance
+        when {
+            !st.running -> startFlow()
+            st.paused -> svc?.resumeAgent()
+            else -> svc?.pauseAgent()
+        }
     }
 
     // ------------------------------------------------------------ Files tab
 
     private fun screenFiles(): View = screen {
-        addView(LinearLayout(this@MainActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(d(4), d(18), d(4), d(14))
-            addView(textView("Your files.", 26f, TEXT, bold = true))
-            addView(textView(
-                "Give Primus access to a folder you choose. It can manage items only inside that folder.",
-                14f, MUTED,
-            ).apply { setPadding(0, d(5), 0, 0) })
-        })
+        addView(screenTitle("Files", "Primus can only see the one folder you choose."))
         addView(card {
-            addView(textView("File workspace", 13f, TEXT, bold = true))
-            fileAccessStatus = textView(
-                if (prefs.fileTreeUri.isBlank()) "No folder has been approved yet." else "A folder grant is saved on this device. You can change or revoke it at any time.",
-                12f, MUTED,
-            ).apply { setPadding(0, d(5), 0, d(10)) }
+            addView(sectionTitle("Your folder"))
+            fileAccessStatus = textView(folderStatusText(), 14f, MUTED)
             addView(fileAccessStatus)
-            addView(action("Open file workspace", ACCENT, Color.WHITE).apply {
+            addView(action("Open folder", ACCENT, Color.WHITE).apply {
                 setOnClickListener { showFileManager() }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(48)))
-            addView(action("Choose a different folder", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+            }, fill(12))
+            addView(action("Choose a different folder", CHIP, TEXT, BORDER).apply {
                 setOnClickListener { pickFileFolder() }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(44)).apply { topMargin = d(8) })
-            addView(action("Revoke folder access", Color.parseColor("#FCEDEA"), Color.parseColor("#A33E32"), Color.parseColor("#E8C9C3")).apply {
-                setOnClickListener {
-                    val saved = prefs.fileTreeUri
-                    if (saved.isBlank()) {
-                        toast("No folder access is saved")
-                    } else {
-                        FreefallService.instance?.cancelPendingFileRequests()
-                        val savedUri = Uri.parse(saved)
-                        val savedGrant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == savedUri }
-                        val flags = (if (savedGrant?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
-                            (if (savedGrant?.isWritePermission == true) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
-                        if (flags != 0) runCatching { contentResolver.releasePersistableUriPermission(savedUri, flags) }
-                        prefs.fileTreeUri = ""
-                        if (::fileAccessStatus.isInitialized) fileAccessStatus.text = "No folder has been approved yet."
-                        toast("Folder access revoked")
-                    }
-                }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(44)).apply { topMargin = d(8) })
+            }, fill())
+            addView(action("Remove access", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+                setOnClickListener { revokeFolder() }
+            }, fill())
         })
         addView(card {
-            addView(textView("Available now", 13f, TEXT, bold = true))
-            addView(textView(
-                "Browse folders · Search names · Preview text files · Open files in another app · Create text files/folders · Rename · Move · Copy · Delete after confirmation. Chat can use the same approved folder through scoped file tools.",
-                12f, MUTED,
-            ).apply { setPadding(0, d(6), 0, 0) })
-        })
-        addView(card {
-            addView(textView("Recent file activity", 13f, TEXT, bold = true))
+            addView(sectionTitle("Recent changes"))
             fileHistoryText = textView(
-                FileOperationJournal.history(this@MainActivity, prefs.fileTreeUri).ifEmpty { listOf("No file operations recorded yet.") }.joinToString("\n"),
-                12f, MUTED,
-            ).apply { setPadding(0, d(6), 0, d(8)) }
+                FileOperationJournal.history(this@MainActivity, prefs.fileTreeUri).ifEmpty { listOf(NO_FILE_HISTORY) }.joinToString("\n"),
+                13f, MUTED,
+            ).apply { setPadding(0, 0, 0, d(10)) }
             addView(fileHistoryText)
-            addView(action("Undo last reversible change", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+            addView(action("Undo last change", CHIP, TEXT, BORDER).apply {
                 setOnClickListener { showFileUndo() }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(44)))
+            }, fill(0))
         })
-        addView(card {
-            addView(textView("Privacy and deletion", 13f, TEXT, bold = true))
-            addView(textView(
-                "Primus does not scan all storage. Access is limited to the folder you select. Deletion may be permanent because Android storage providers do not share a universal recycle-bin API; Primus warns before deleting and cannot guarantee recovery.",
-                12f, MUTED,
-            ).apply { setPadding(0, d(6), 0, 0) })
-        })
+        addView(textView(
+            "You can ask in chat too, e.g. “find my biology notes”. Primus asks before changing files. Deleted files may not be recoverable.",
+            13f, MUTED,
+        ).apply { setPadding(d(4), 0, d(4), 0) })
+    }
+
+    private fun folderStatusText(): String =
+        if (prefs.fileTreeUri.isBlank()) "No folder chosen yet." else "A folder is connected."
+
+    private fun revokeFolder() {
+        val saved = prefs.fileTreeUri
+        if (saved.isBlank()) {
+            toast("No folder access is saved")
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Remove folder access?")
+            .setMessage("Primus will no longer see this folder. Your files are not deleted.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Remove") { _, _ ->
+                FreefallService.instance?.cancelPendingFileRequests()
+                val savedUri = Uri.parse(saved)
+                val grant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == savedUri }
+                val flags = (if (grant?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                    (if (grant?.isWritePermission == true) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+                if (flags != 0) runCatching { contentResolver.releasePersistableUriPermission(savedUri, flags) }
+                prefs.fileTreeUri = ""
+                fileAccessStatus.text = folderStatusText()
+                toast("Folder access removed")
+            }.show()
     }
 
     // ------------------------------------------------------------ Settings tab
 
+    private class ModelChoice(val name: String, val prefix: String, val model: String, val keyUrl: String)
+
+    private val modelChoices = listOf(
+        ModelChoice("Gemini", "gemini", Prefs.DEFAULT_PROVIDER, "https://aistudio.google.com/apikey"),
+        ModelChoice("OpenAI", "openai", "openai:gpt-6-luna", "https://platform.openai.com/api-keys"),
+        ModelChoice("OpenRouter", "openrouter", "openrouter:anthropic/claude-haiku-5.5", "https://openrouter.ai/keys"),
+        ModelChoice("DeepSeek", "deepseek", "deepseek:deepseek-flash", "https://platform.deepseek.com/api_keys"),
+        ModelChoice("MiMo", "mimo", "mimo:mimo-v2.6-flash", ""),
+    )
+
+    private fun selectedPrefix(): String = providerInput.text.toString().substringBefore(':').trim().lowercase()
+
+    private fun keyField(prefix: String): EditText? = when (prefix) {
+        "gemini" -> geminiInput
+        "openai" -> openaiInput
+        "openrouter" -> openrouterInput
+        "deepseek" -> deepseekInput
+        "mimo" -> mimoInput
+        else -> null
+    }
+
     private fun screenSettings(): View = screen {
-        addView(card {
-            addView(textView("Brain endpoint", 12f, MUTED, bold = true))
-            addView(textView("With the embedded brain enabled, keep the default local endpoint. For a computer-hosted brain, enter its WebSocket address or use adb reverse.", 11f, MUTED).apply {
-                setPadding(0, d(2), 0, d(8))
-            })
-            urlInput = EditText(this@MainActivity).apply {
-                setText(prefs.brainUrl)
-                setTextColor(TEXT)
-                setHintTextColor(MUTED)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-                isSingleLine = true
-                background = rounded(FIELD, 10f, BORDER)
-                setPadding(d(12), d(10), d(12), d(10))
+        addView(screenTitle("Settings", "Pick an AI service and paste its key. That is all most people need."))
+
+        providerInput = field(prefs.provider, "gemini:gemini-2.5-flash")
+        deciderInput = field(prefs.decider, "local")
+        sttInput = field(prefs.stt, "gemini:gemini-2.5-flash, or off")
+        geminiInput = field(prefs.geminiKey, "Paste your Gemini key", secret = true)
+        openaiInput = field(prefs.openaiKey, "Paste your OpenAI key", secret = true)
+        openrouterInput = field(prefs.openrouterKey, "Paste your OpenRouter key", secret = true)
+        deepseekInput = field(prefs.deepseekKey, "Paste your DeepSeek key", secret = true)
+        mimoInput = field(prefs.mimoKey, "Paste your MiMo key", secret = true)
+
+        val keyBlocks = LinkedHashMap<String, LinearLayout>()
+        val chips = LinkedHashMap<String, TextView>()
+        fun showProvider(prefix: String) {
+            keyBlocks.forEach { (p, block) -> block.visibility = if (p == prefix) View.VISIBLE else View.GONE }
+            chips.forEach { (p, chip) ->
+                val on = p == prefix
+                chip.background = rounded(if (on) ACCENT else CHIP, 24f, if (on) null else BORDER)
+                chip.setTextColor(if (on) Color.WHITE else TEXT)
+                chip.isSelected = on
             }
-            addView(urlInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(textView("Changes to the endpoint or mode take effect after restarting the service.", 11f, MUTED).apply {
-                setPadding(0, d(6), 0, 0)
+        }
+
+        addView(card {
+            addView(sectionTitle("AI service"))
+            val rows = modelChoices.chunked(3).map { group ->
+                val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                addView(row, fill(0))
+                row to group
+            }
+            for (choice in modelChoices) {
+                val chip = action(choice.name, CHIP, TEXT, BORDER).apply {
+                    setOnClickListener {
+                        if (selectedPrefix() != choice.prefix) {
+                            providerInput.setText(choice.model)
+                            // Move speech-to-text with the service so voice needs only one key.
+                            val stt = sttInput.text.toString().trim()
+                            if (stt == Prefs.DEFAULT_STT || stt == OPENAI_STT) {
+                                if (choice.prefix == "openai") sttInput.setText(OPENAI_STT)
+                                if (choice.prefix == "gemini") sttInput.setText(Prefs.DEFAULT_STT)
+                            }
+                        }
+                        showProvider(choice.prefix)
+                    }
+                }
+                chips[choice.prefix] = chip
+            }
+            rows.forEach { (row, group) ->
+                // Equal thirds, padding the last row so button widths match.
+                for (i in 0 until 3) {
+                    val cell = group.getOrNull(i)?.let { chips[it.prefix] } ?: View(this@MainActivity)
+                    if (cell is TextView) cell.setPadding(d(4), d(10), d(4), d(10))
+                    // A bare View with WRAP_CONTENT would stretch to the screen height.
+                    val height = if (cell is TextView) LinearLayout.LayoutParams.WRAP_CONTENT else 1
+                    row.addView(cell, LinearLayout.LayoutParams(0, height, 1f).apply {
+                        marginStart = if (i == 0) 0 else d(8)
+                        bottomMargin = d(8)
+                    })
+                }
+            }
+            for (choice in modelChoices) {
+                val block = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(fieldLabel("${choice.name} API key"))
+                    addView(keyField(choice.prefix))
+                    if (choice.keyUrl.isNotBlank()) {
+                        addView(action("Get a ${choice.name} key ↗", CHIP, ACCENT, BORDER).apply {
+                            setOnClickListener {
+                                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(choice.keyUrl))) }
+                                    .onFailure { toast("No browser available") }
+                            }
+                        }, fill())
+                    }
+                }
+                keyBlocks[choice.prefix] = block
+                addView(block)
+            }
+            voiceKeyHint = textView("", 13f, WARN).apply { setPadding(0, d(8), 0, 0) }
+            addView(voiceKeyHint)
+            addView(textView("Keys are stored encrypted on this phone. Restart Primus after changing them.", 13f, MUTED).apply {
+                setPadding(0, d(8), 0, 0)
             })
         })
 
         addView(card {
-            addView(textView("Embedded brain", 12f, MUTED, bold = true))
-            addView(textView("Runs the Freefall brain on this phone. A model API key and internet access are required.", 11f, MUTED).apply {
-                setPadding(0, d(2), 0, d(6))
-            })
-            embeddedCheck = CheckBox(this@MainActivity).apply {
-                text = "Run the brain on this phone"
-                setTextColor(TEXT)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                isChecked = prefs.embeddedBrain
-                buttonTintList = android.content.res.ColorStateList.valueOf(ACCENT)
+            collapsible("Advanced") {
+                addView(fieldLabel("Planner model (provider:model)"))
+                addView(providerInput)
+                addView(fieldLabel("Safety decision model"))
+                addView(deciderInput)
+                addView(fieldLabel("Speech-to-text model"))
+                addView(sttInput)
+                addView(fieldLabel("Extra environment variables, one KEY=VALUE per line"))
+                extraEnvInput = field(prefs.extraEnv, "ANTHROPIC_API_KEY=…", multiLine = true)
+                addView(extraEnvInput)
+                addView(fieldLabel("Maximum planning rounds (0 = default)"))
+                maxTurnsInput = field(prefs.maxTurns.toString(), "0").apply { inputType = InputType.TYPE_CLASS_NUMBER }
+                addView(maxTurnsInput)
+                embeddedCheck = checkBox("Run the brain on this phone", prefs.embeddedBrain)
+                addView(embeddedCheck, fill())
+                addView(fieldLabel("Brain endpoint"))
+                urlInput = field(prefs.brainUrl, Prefs.DEFAULT_URL).apply {
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                }
+                addView(urlInput)
             }
-            addView(embeddedCheck)
-            addView(fieldLabel("Planner（provider）"))
-            providerInput = field(prefs.provider, "mimo:mimo-v2.6-flash")
-            addView(providerInput)
-            addView(fieldLabel("Safety decision model"))
-            deciderInput = field(prefs.decider, "openai:gpt-6-luna")
-            addView(deciderInput)
-            addView(fieldLabel("Speech-to-text provider"))
-            sttInput = field(prefs.stt, "openai:gpt-4o-mini-transcribe · enter off to disable")
-            addView(sttInput)
-            addView(fieldLabel("OPENROUTER_API_KEY"))
-            openrouterInput = field(prefs.openrouterKey, "sk-or-…", secret = true)
-            addView(openrouterInput)
-            addView(fieldLabel("OPENAI_API_KEY"))
-            openaiInput = field(prefs.openaiKey, "sk-…", secret = true)
-            addView(openaiInput)
-            addView(fieldLabel("GEMINI_API_KEY"))
-            geminiInput = field(prefs.geminiKey, "AIza…（Google AI Studio API key）", secret = true)
-            addView(geminiInput)
-            addView(fieldLabel("DEEPSEEK_API_KEY"))
-            deepseekInput = field(prefs.deepseekKey, "API key · provider: deepseek:deepseek-flash", secret = true)
-            addView(deepseekInput)
-            addView(fieldLabel("MIMO_API_KEY"))
-            mimoInput = field(prefs.mimoKey, "API key · provider: mimo:mimo-v2.6-flash", secret = true)
-            addView(mimoInput)
-            addView(textView("Recommended: Gemini uses gemini:gemini-2.5-flash with the local safety decider. MiMo and DeepSeek are also supported.", 11f, MUTED).apply {
-                setPadding(0, d(6), 0, 0)
-            })
-            addView(fieldLabel("Additional environment variables · one KEY=VALUE per line"))
-            addView(textView("Optional provider keys and FREEFALL_* overrides.", 11f, MUTED))
-            extraEnvInput = field(prefs.extraEnv, "ANTHROPIC_API_KEY=…", secret = false, multiLine = true)
-            addView(extraEnvInput)
-            addView(fieldLabel("Maximum planning rounds · 0 uses defaults"))
-            maxTurnsInput = field(prefs.maxTurns.toString(), "0", secret = false).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
-                isSingleLine = true
-            }
-            addView(maxTurnsInput)
-            addView(textView("API keys are encrypted with Android Keystore AES-GCM. Planning-round changes require a service restart. These settings apply to the embedded brain.", 11f, MUTED).apply {
-                setPadding(0, d(6), 0, 0)
-            })
         })
+
+        providerInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = showProvider(selectedPrefix())
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        showProvider(selectedPrefix())
     }
 
-    private val approvalTick = object : Runnable {
-        override fun run() {
-            renderTemporaryApproval()
-            approvalStatusView?.postDelayed(this, 1000L)
-        }
-    }
-
-    private fun renderTemporaryApproval() {
-        val view = approvalStatusView ?: return
-        val remaining = TemporaryApproval.remainingMs()
-        view.text = if (remaining > 0L) {
-            val seconds = (remaining + 999L) / 1000L
-            val minutes = seconds / 60L
-            val rest = seconds % 60L
-            "Global approval active · %02d:%02d remaining".format(java.util.Locale.US, minutes, rest)
-        } else {
-            "Global approval inactive · individual confirmation required"
-        }
-        view.removeCallbacks(approvalTick)
-        if (remaining > 0L) view.postDelayed(approvalTick, 1000L)
+    private fun checkBox(label: String, checked: Boolean): CheckBox = CheckBox(this).apply {
+        text = label
+        setTextColor(TEXT)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        minHeight = d(48)
+        isChecked = checked
+        buttonTintList = android.content.res.ColorStateList.valueOf(ACCENT)
     }
 
     // ------------------------------------------------------------ Safety tab
 
     private fun screenSafety(): View = screen {
+        addView(screenTitle("Safety", "You decide what Primus is allowed to do."))
         addView(card {
-            addView(textView("Safety mode", 12f, MUTED, bold = true))
+            addView(sectionTitle("How much can Primus do?"))
             modeGroup = RadioGroup(this@MainActivity).apply { orientation = RadioGroup.VERTICAL }
             val items = listOf(
-                Mode.DRY_RUN to "Preview · plans actions but does not execute them",
-                Mode.BACKGROUND to "Background · operates through accessibility",
-                Mode.DRIVE to "Drive · allows direct taps and swipes",
-                Mode.GUIDE to "Guide · explains and annotates without acting",
+                Mode.DRY_RUN to "Preview: show me the plan, do nothing",
+                Mode.BACKGROUND to "Background: open apps, type and scroll",
+                Mode.DRIVE to "Drive: also tap and swipe like you would",
+                Mode.GUIDE to "Guide: explain and point, never touch",
             )
             for ((mode, label) in items) {
                 val rb = RadioButton(this@MainActivity).apply {
@@ -723,6 +775,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                     tag = mode
                     setTextColor(TEXT)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    minHeight = d(48)
                     buttonTintList = android.content.res.ColorStateList.valueOf(ACCENT)
                 }
                 modeGroup.addView(rb)
@@ -735,11 +788,12 @@ class MainActivity : Activity(), AgentBus.Listener {
                 val mode = group.findViewById<RadioButton>(checkedId)?.tag as? Mode ?: return@setOnCheckedChangeListener
                 prefs.mode = mode
                 renderModeDesc(mode)
+                renderSessionHint()
             }
             renderModeDesc(prefs.mode)
 
             consentCheck = CheckBox(this@MainActivity).apply {
-                text = "I consent to direct screen control in Drive mode. I can revoke this at any time."
+                text = "Allow screen control in Drive mode"
                 setTextColor(TEXT)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 isChecked = prefs.driveConsent
@@ -752,46 +806,25 @@ class MainActivity : Activity(), AgentBus.Listener {
             }
             addView(consentCheck)
 
-            addView(textView("Temporary global approval", 13f, TEXT, bold = true).apply {
-                setPadding(0, d(12), 0, d(4))
-            })
-            addView(textView(
-                "Approve all assistant action requests for a limited period. This replaces repeated confirmation prompts while active; Android permissions and protected safety restrictions still apply. Approval is cleared when Primus stops or the app process restarts.",
-                12f, MUTED,
-            ).apply { setPadding(0, 0, 0, d(8)) })
-            approvalStatusView = textView("", 13f, TEXT, bold = true).apply {
-                setPadding(0, d(4), 0, d(8))
-            }
+            addView(divider())
+            addView(textView("Temporary global approval", 14f, TEXT, bold = true).apply { setPadding(0, d(12), 0, d(4)) })
+            addView(textView("Approve all assistant action-confirmation requests for a limited time. Android permissions, folder access, screen-capture consent, safety modes and protected-app restrictions still apply. The grant ends when time expires, Primus stops, or the app process restarts.", 12f, MUTED))
+            approvalStatusView = textView("", 13f, TEXT, bold = true).apply { setPadding(0, d(10), 0, d(8)) }
             addView(approvalStatusView)
-            val approvalDurations = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
+            val approvalRow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
             for (minutes in listOf(5, 10, 15, 30, 60)) {
-                approvalDurations.addView(action("${minutes}m", ACCENT_SOFT, ACCENT, BORDER).apply {
-                    setOnClickListener {
-                        TemporaryApproval.grant(minutes)
-                        renderTemporaryApproval()
-                        AgentBus.log("Global action approval granted for ${minutes} minutes")
-                    }
-                }, LinearLayout.LayoutParams(0, d(42), 1f).apply {
-                    marginEnd = d(4)
-                })
+                approvalRow.addView(action("${minutes}m", ACCENT_SOFT, ACCENT, BORDER).apply {
+                    setOnClickListener { TemporaryApproval.grant(minutes); renderTemporaryApproval(); AgentBus.log("Global action approval granted for $minutes minutes") }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(4) })
             }
-            addView(approvalDurations)
-            addView(action("Revoke approval now", Color.parseColor("#FCE8E5"), WARN, BORDER).apply {
-                setOnClickListener {
-                    TemporaryApproval.revoke()
-                    renderTemporaryApproval()
-                    AgentBus.log("Global action approval revoked")
-                }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(42)).apply {
-                topMargin = d(8)
-            })
+            addView(approvalRow)
+            addView(action("Revoke approval now", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+                setOnClickListener { TemporaryApproval.revoke(); renderTemporaryApproval(); AgentBus.log("Global action approval revoked") }
+            }, fill(8))
             renderTemporaryApproval()
 
             speakCheck = CheckBox(this@MainActivity).apply {
-                text = "Speak replies, action results and errors using Android text-to-speech"
+                text = "Read replies aloud"
                 setTextColor(TEXT)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 isChecked = prefs.speakReplies
@@ -804,7 +837,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             addView(speakCheck)
 
             val chipCheck = CheckBox(this@MainActivity).apply {
-                text = "Show the floating control pill with status, talk and stop controls."
+                text = "Floating talk and stop button over other apps"
                 setTextColor(TEXT)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 isChecked = prefs.showOverlayChip
@@ -818,27 +851,26 @@ class MainActivity : Activity(), AgentBus.Listener {
         })
 
         addView(card {
-            addView(textView("Permission checklist", 12f, MUTED, bold = true).apply {
-                setPadding(0, 0, 0, d(6))
-            })
-            addView(permRow("mic", "Microphone", "Required for push-to-talk (24 kHz audio)", "Grant") {
+            addView(sectionTitle("Permissions"))
+            addView(textView("Start with Microphone and Accessibility. Add others only when you need them.", 13f, MUTED))
+            addView(permRow("mic", "Microphone", "Needed to talk to Primus", "Grant") {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
             })
-            addView(permRow("overlay", "Display over other apps", "Voice bubble, confirmations and visual annotations", "Grant") {
+            addView(permRow("overlay", "Display over other apps", "Needed to show confirmations over other apps", "Grant") {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             })
-            addView(permRow("a11y", "Accessibility service", "Reads the interface, captures the screen on supported Android versions, and enables interaction. Sideloaded apps may need restricted settings enabled.", "Open settings") {
+            addView(permRow("a11y", "Accessibility service", "Lets Primus read the screen and act. If it is greyed out: App info → ⋮ → Allow restricted settings.", "Open settings") {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             })
-            addView(permRow("sms", "SMS", "Required for native SMS sending", "Grant") {
+            addView(permRow("sms", "SMS", "Only if you want Primus to send texts", "Grant") {
                 requestPermissions(arrayOf(Manifest.permission.SEND_SMS), REQ_SMS)
             })
-            addView(permRow("writesettings", "Modify system settings", "Required for native brightness control", "Grant") {
+            addView(permRow("writesettings", "Modify system settings", "Only for changing brightness", "Grant") {
                 startActivity(
                     Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")),
                 )
             })
-            addView(permRow("notif", "Notifications", "Foreground service notification", "Grant") {
+            addView(permRow("notif", "Notifications", "Shows status and a Stop button", "Grant") {
                 if (Build.VERSION.SDK_INT >= 33) {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
                 } else {
@@ -869,6 +901,13 @@ class MainActivity : Activity(), AgentBus.Listener {
                 }
             })
             addView(permRow(
+                "blocked",
+                "Protected apps",
+                "Selected apps are excluded from screen reading, capture and control. Consider adding banking and password apps.",
+                "Settings",
+            ) { showBlockedAppsDialog() })
+            collapsible("More options") {
+            addView(permRow(
                 "autostart",
                 "Auto-start and background activity",
                 "Allow Primus to auto-start and run in the background in system settings.",
@@ -898,12 +937,6 @@ class MainActivity : Activity(), AgentBus.Listener {
                     toast("Add the Primus Voice tile manually.")
                 }
             })
-            addView(permRow(
-                "blocked",
-                "Protected apps",
-                "Selected apps are excluded from screen reading, capture and control. Consider adding banking and password apps.",
-                "Settings",
-            ) { showBlockedAppsDialog() })
             addView(permRow(
                 "priv",
                 "Root / Shizuku · optional",
@@ -940,6 +973,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                     }
                 }.apply { isDaemon = true; start() }
             })
+            }
             addView(textView("Alarms, timers, calls, URLs, navigation, sharing, volume and flashlight do not need extra permissions.", 11f, MUTED).apply {
                 setPadding(0, d(8), 0, 0)
             })
@@ -949,45 +983,45 @@ class MainActivity : Activity(), AgentBus.Listener {
     // ------------------------------------------------------------ Log tab
 
     private fun screenLog(): View = screen {
+        addView(screenTitle("Activity", "What Primus has been doing."))
         addView(card {
-            addView(textView("Task history · tap a task for its progress, actions and status history", 13f, TEXT, bold = true))
-            addView(action("Stop current task", Color.parseColor("#FCEDEA"), Color.parseColor("#A33E32"), Color.parseColor("#E8C9C3")).apply {
+            addView(sectionTitle("Tasks"))
+            taskList = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            addView(taskList)
+            addView(action("Stop current task", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
                 setOnClickListener {
                     val stopped = FreefallService.instance?.stopCurrentTask() == true
                     toast(if (stopped) "Stop requested" else "No active task to stop")
                 }
-            })
-            taskHistoryText = textView("Tasks created by Primus will appear here.", 12f, MUTED).apply {
-                setPadding(0, d(8), 0, d(8))
-                setOnClickListener { showTaskHistory() }
-            }
-            addView(taskHistoryText)
-            addView(action("Manage saved memories", ACCENT_SOFT, ACCENT, BORDER).apply {
-                setOnClickListener { showMemoryManager() }
-            })
+            }, fill())
         })
         addView(card {
-            addView(textView("Activity", 12f, MUTED, bold = true).apply { setPadding(0, 0, 0, d(6)) })
-            val exportBtn = action("Export activity log", ACCENT_SOFT, Color.WHITE, ACCENT).apply {
-                setOnClickListener {
-                    val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("text/plain")
-                        .putExtra(Intent.EXTRA_TITLE, "freehand-log-${System.currentTimeMillis()}.txt")
-                    runCatching { startActivityForResult(i, REQ_EXPORT_LOG) }
-                }
-            }
-            addView(exportBtn, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = d(8) })
-            logText = textView("", 11f, Color.parseColor("#625E56")).apply {
-                typeface = Typeface.MONOSPACE
-                setLineSpacing(0f, 1.15f)
-                setTextIsSelectable(true)
-            }
-            addView(logText)
+            addView(sectionTitle("Memory"))
+            addView(textView("Facts you chose to let Primus remember.", 13f, MUTED))
+            addView(action("Manage memories", ACCENT_SOFT, ACCENT).apply {
+                setOnClickListener { showMemoryManager() }
+            }, fill())
         })
-        if (logBuffer.isEmpty()) logBuffer.append("Ready. Grant the required permissions, then tap Start.\n")
+        addView(card {
+            collapsible("Technical log") {
+                addView(action("Export log", ACCENT_SOFT, ACCENT).apply {
+                    setOnClickListener {
+                        val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("text/plain")
+                            .putExtra(Intent.EXTRA_TITLE, "primus-log-${System.currentTimeMillis()}.txt")
+                        runCatching { startActivityForResult(i, REQ_EXPORT_LOG) }
+                    }
+                }, fill(0))
+                logText = textView("", 11f, MUTED).apply {
+                    typeface = Typeface.MONOSPACE
+                    setLineSpacing(0f, 1.15f)
+                    setTextIsSelectable(true)
+                }
+                addView(logText, fill())
+            }
+        })
+        if (logBuffer.isEmpty()) logBuffer.append("Ready.\n")
         logText.text = logBuffer
     }
 
@@ -997,7 +1031,7 @@ class MainActivity : Activity(), AgentBus.Listener {
     private fun refreshFileHistory() {
         if (::fileHistoryText.isInitialized) {
             fileHistoryText.text = FileOperationJournal.history(this, prefs.fileTreeUri)
-                .ifEmpty { listOf("No file operations recorded yet.") }.joinToString("\n")
+                .ifEmpty { listOf(NO_FILE_HISTORY) }.joinToString("\n")
         }
     }
 
@@ -1341,7 +1375,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         }
 
     private fun fieldLabel(text: String): TextView =
-        textView(text, 11f, MUTED).apply { setPadding(0, d(8), 0, d(4)) }
+        textView(text, 13f, MUTED).apply { setPadding(0, d(10), 0, d(4)) }
 
     private fun field(value: String, hint: String, secret: Boolean = false, multiLine: Boolean = false): EditText =
         EditText(this).apply {
@@ -1349,8 +1383,8 @@ class MainActivity : Activity(), AgentBus.Listener {
             setHint(hint)
             setHintTextColor(MUTED)
             setTextColor(TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            minHeight = d(48)
             inputType = when {
                 multiLine -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 secret -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -1384,13 +1418,14 @@ class MainActivity : Activity(), AgentBus.Listener {
         }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(textView(title, 14f, TEXT, bold = true))
-        col.addView(textView(detail, 11f, MUTED))
+        col.addView(textView(detail, 13f, MUTED))
         val status = textView("…", 12f, MUTED, bold = true)
         permStatus[key] = status
         col.addView(status)
-        val btn = action(btnLabel, Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+        val btn = action(btnLabel, CHIP, TEXT, BORDER).apply {
             setOnClickListener { onClick() }
         }
+        permButtons[key] = btn
         row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             marginStart = d(8)
@@ -1410,6 +1445,8 @@ class MainActivity : Activity(), AgentBus.Listener {
 
     private fun setPerm(key: String, ok: Boolean, optionalMissing: Boolean = false) {
         val s = permStatus[key] ?: return
+        // Nothing left to do once granted, so drop the button.
+        permButtons[key]?.visibility = if (ok) View.GONE else View.VISIBLE
         when {
             ok -> {
                 s.text = "✓ Granted"
@@ -1426,23 +1463,46 @@ class MainActivity : Activity(), AgentBus.Listener {
         }
     }
 
+    private fun micGranted(): Boolean =
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun needsApiKey(): Boolean =
+        embeddedCheck.isChecked && keyField(selectedPrefix())?.text?.isBlank() == true
+
+    /** The "finish setting up" card on the Chat tab: only what is still missing, one button each. */
     private fun updateSetupCard() {
-        if (!::setupHint.isInitialized) return
-        val missing = ArrayList<String>()
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) missing += "Microphone"
-        if (!(FreefallAccessibilityService.isReady() || accessibilityEnabled())) missing += "Accessibility"
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) missing += "Notifications"
-        val power = getSystemService(PowerManager::class.java)
-        if (power?.isIgnoringBatteryOptimizations(packageName) != true) missing += "Battery optimization"
-        if (PrivilegedShell.mode() == PrivilegedShell.Mode.NONE) missing += "Shizuku / Root · optional"
-        if (missing.isEmpty()) {
-            setupHint.text = "✓ Required permissions and background operation are ready"
-            setupHint.setTextColor(OK_GREEN)
-        } else {
-            setupHint.text = "${missing.size} items to review: ${missing.joinToString(", ")}"
-            setupHint.setTextColor(WARN)
+        if (!::setupCard.isInitialized) return
+        voiceKeyHint.text = if (sttInput.text.toString().startsWith("openai:") && openaiInput.text.isBlank()) {
+            "Voice input is set to OpenAI, so it needs an OpenAI key (or change speech-to-text under Advanced)."
+        } else if (sttInput.text.toString().startsWith("gemini:") && geminiInput.text.isBlank()) {
+            "Voice input uses Gemini, so it needs a Gemini key (or change speech-to-text under Advanced)."
+        } else ""
+        voiceKeyHint.visibility = if (voiceKeyHint.text.isEmpty()) View.GONE else View.VISIBLE
+
+        val steps = ArrayList<Pair<String, () -> Unit>>()
+        if (needsApiKey()) steps += Pair("Add an AI key") { showTab(2) }
+        if (!micGranted()) steps += Pair("Allow the microphone") {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+        }
+        if (!(FreefallAccessibilityService.isReady() || accessibilityEnabled())) {
+            steps += Pair("Turn on Accessibility") { showTab(3) }
+        }
+        setupCard.removeAllViews()
+        setupCard.visibility = if (steps.isEmpty()) View.GONE else View.VISIBLE
+        if (steps.isEmpty()) return
+        setupCard.addView(sectionTitle("Finish setting up (${steps.size} left)"))
+        steps.forEach { (title, fix) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, d(2), 0, d(2))
+            }
+            row.addView(textView(title, 14f, TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(action("Fix", ACCENT_SOFT, ACCENT).apply {
+                contentDescription = "Fix: $title"
+                setOnClickListener { fix() }
+            }, beside())
+            setupCard.addView(row)
         }
     }
 
@@ -1548,6 +1608,11 @@ class MainActivity : Activity(), AgentBus.Listener {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         updatePerms()
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (requestCode == REQ_MIC && startRequested) {
+            // Carry on with the Start the user already asked for.
+            startRequested = false
+            if (granted) startFlow() else pendingSend = false
+        }
         if (requestCode == REQ_MIC) {
             AgentBus.log(if (granted) "Microphone permission granted" else "Microphone permission denied: push-to-talk is unavailable")
         } else if (requestCode == REQ_SMS) {
@@ -1565,6 +1630,12 @@ class MainActivity : Activity(), AgentBus.Listener {
     }
 
     private fun startFlow() {
+        if (needsApiKey()) {
+            pendingSend = false
+            toast("Add your AI key first")
+            showTab(2)
+            return
+        }
         val url = urlInput.text.toString().trim()
         if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
             toast("Brain endpoint must start with ws:// or wss://")
@@ -1576,13 +1647,10 @@ class MainActivity : Activity(), AgentBus.Listener {
         prefs.driveConsent = consentCheck.isChecked
         prefs.speakReplies = speakCheck.isChecked
         saveBrainSettings()
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            toast("Grant microphone permission first")
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
-            return
-        }
         if (mode == Mode.DRIVE && !consentCheck.isChecked) {
-            toast("Drive mode requires explicit consent")
+            pendingSend = false
+            toast("Allow screen control, or pick another mode")
+            showTab(3)
             return
         }
         if ((mode == Mode.BACKGROUND || mode == Mode.DRIVE) && !(FreefallAccessibilityService.isReady() || accessibilityEnabled())) {
@@ -1615,7 +1683,8 @@ class MainActivity : Activity(), AgentBus.Listener {
                 "While a Primus session is running, screen frames are captured so the assistant can understand the app and the task. Frames are sent to the brain/model configured in Settings; depending on that provider, screen content may leave this device. You can stop the session at any time.\n\n" +
                     "Screen inspection does not grant permission to tap, type or control apps. Computer interaction is governed separately by the Safety mode and Drive consent. Sensitive apps on your blocklist remain excluded."
             )
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton("Cancel") { _, _ -> pendingSend = false }
+            .setOnCancelListener { pendingSend = false }
             .setPositiveButton("Continue") { _, _ -> onContinue() }
             .show()
     }
@@ -1685,6 +1754,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         }
         if (requestCode != REQ_CAPTURE) return
         if (resultCode != RESULT_OK || data == null) {
+            pendingSend = false
             AgentBus.log("Screen-capture permission was cancelled")
             return
         }
@@ -1703,10 +1773,13 @@ class MainActivity : Activity(), AgentBus.Listener {
         val t = input.text.toString().trim()
         if (t.isEmpty()) return
         val svc = FreefallService.instance
-        if (svc == null || !AgentBus.state.running) {
-            toast("Tap Start first")
+        if (svc == null || !AgentBus.state.running || AgentBus.state.session == null) {
+            // Start on demand; the message stays in the box and goes out once connected.
+            pendingSend = true
+            if (!AgentBus.state.running) startFlow() else toast("Connecting…")
             return
         }
+        pendingSend = false
         val now = System.currentTimeMillis()
         val conversation = store.getConversation(currentConversationId) ?: store.ensureConversation().also {
             currentConversationId = it.id
@@ -1732,20 +1805,53 @@ class MainActivity : Activity(), AgentBus.Listener {
     }
 
     private fun renderConversation() {
-        if (!::chatTranscript.isInitialized) return
+        if (!::chatList.isInitialized) return
+        chatList.removeAllViews()
         val messages = store.messagesFor(currentConversationId)
-        chatTranscript.text = if (messages.isEmpty()) {
-            "A fresh start. Send a message or speak to Primus."
-        } else {
-            messages.takeLast(80).joinToString("\n\n") { message ->
-                val speaker = when (message.role) {
-                    MessageRole.USER -> "You"
-                    MessageRole.ASSISTANT -> "Primus"
-                    MessageRole.TOOL -> "Activity"
-                    MessageRole.SYSTEM -> "System"
-                }
-                "$speaker\n${message.content}"
+        if (messages.isEmpty()) {
+            renderEmptyChat()
+            return
+        }
+        messages.takeLast(80).forEach { message ->
+            val mine = message.role == MessageRole.USER
+            val bubble = textView(message.content, 15f, if (mine) Color.WHITE else TEXT).apply {
+                background = rounded(if (mine) ACCENT else CARD, 18f, if (mine) null else CARD_STROKE)
+                setPadding(d(14), d(10), d(14), d(10))
+                setTextIsSelectable(true)
+                maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
+                setLineSpacing(d(2).toFloat(), 1.05f)
             }
+            chatList.addView(bubble, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = if (mine) Gravity.END else Gravity.START
+                bottomMargin = d(8)
+            })
+        }
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun renderEmptyChat() {
+        chatList.addView(textView("What can I help with?", 24f, TEXT, bold = true).apply { setPadding(d(4), d(8), 0, d(4)) })
+        chatList.addView(textView("Type below, hold the mic, or try one of these.", 14f, MUTED).apply { setPadding(d(4), 0, 0, d(8)) })
+        listOf(
+            "Set a timer" to "Set a timer for 25 minutes.",
+            "Explain a topic" to "Explain this topic to me in simple terms: ",
+            "Read my screen" to "Look at my current screen and explain what is happening.",
+            "Plan my day" to "Help me organise my day.",
+        ).chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { i, (label, prompt) ->
+                row.addView(action(label, CARD, TEXT, CARD_STROKE).apply {
+                    setOnClickListener {
+                        input.setText(prompt)
+                        input.setSelection(input.text.length)
+                        input.requestFocus()
+                        getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(input, 0)
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = if (i == 0) 0 else d(8)
+                })
+            }
+            chatList.addView(row, fill())
         }
     }
 
@@ -1902,70 +2008,95 @@ class MainActivity : Activity(), AgentBus.Listener {
     }
 
     private fun renderTaskHistory() {
-        if (!::taskHistoryText.isInitialized) return
+        if (!::taskList.isInitialized) return
         val tasks = store.tasks()
-        taskHistoryText.text = if (tasks.isEmpty()) "Tasks created by Primus will appear here."
-        else tasks.take(20).joinToString("\n\n") {
-            "• ${it.status.name.lowercase().replace('_', ' ')} — ${it.goal}\n  ${it.resultSummary.orEmpty()}"
+        taskList.removeAllViews()
+        if (tasks.isEmpty()) {
+            taskList.addView(textView("Nothing yet. Tasks you give Primus show up here.", 13f, MUTED))
+            return
+        }
+        tasks.take(20).forEach { task ->
+            val status = task.status.name.lowercase().replace('_', ' ')
+            taskList.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(d(4), d(10), d(4), d(10))
+                isClickable = true
+                isFocusable = true
+                foreground = ripple()
+                addView(textView(task.goal, 14f, TEXT, bold = true))
+                addView(textView("$status  ·  tap for details", 13f, MUTED))
+                setOnClickListener { showTaskHistory() }
+            })
+            taskList.addView(divider())
+        }
+    }
+
+    private fun renderTemporaryApproval() {
+        val view = approvalStatusView ?: return
+        val remaining = TemporaryApproval.remainingMs()
+        view.text = if (remaining > 0L) {
+            val seconds = (remaining / 1000L).toInt()
+            "Global approval active · %02d:%02d remaining".format(java.util.Locale.US, seconds / 60, seconds % 60)
+        } else "Global approval inactive · individual confirmation required"
+        view.removeCallbacks(approvalTick)
+        if (remaining > 0L) view.postDelayed(approvalTick, 1000L)
+    }
+
+    private fun renderSessionHint() {
+        if (!::sessionHint.isInitialized) return
+        sessionHint.text = when (prefs.mode) {
+            Mode.DRY_RUN -> "Preview mode: won't touch your phone ›"
+            Mode.BACKGROUND -> "Background mode ›"
+            Mode.DRIVE -> "Drive mode ›"
+            Mode.GUIDE -> "Guide mode ›"
         }
     }
 
     // ------------------------------------------------------------ AgentBus
 
     override fun onState(state: AgentBus.State) {
-        headerStatus.text = if (state.running) "Running" else "Offline"
-        headerStatus.setTextColor(
+        val waiting = state.paused || state.label == "Waiting for you"
+        headerStatus.text = when {
+            !state.running -> "▶ Start"
+            state.paused -> "▶ Resume"
+            else -> "❚❚ Pause"
+        }
+        headerStatus.setTextColor(if (!state.running || state.paused) Color.WHITE else TEXT)
+        headerStatus.background = rounded(
+            if (!state.running || state.paused) ACCENT else CHIP, 24f,
+            if (!state.running || state.paused) null else BORDER,
+        )
+        sessionText.text = when {
+            !state.running -> state.error?.takeIf { it.isNotBlank() }?.let { "⚠ $it" } ?: "Not started"
+            state.error?.isNotBlank() == true -> "⚠ ${state.error}"
+            state.session == null -> "Connecting…"
+            state.paused -> "Paused"
+            else -> "● " + (if (state.label == "Idle") "Ready" else state.label) +
+                (state.detail?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+        }
+        sessionText.setTextColor(
             when {
-                !state.running -> MUTED
-                state.label == "Paused" || state.label == "Waiting for you" -> WARN
+                state.error?.isNotBlank() == true -> WARN
+                !state.running -> TEXT
+                waiting -> WARN
                 else -> OK_GREEN
             },
         )
-        statusText.text = if (state.running) {
-            state.label + (state.detail?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
-        } else {
-            "Offline"
+        renderSessionHint()
+        stopBtn.visibility = if (state.running) View.VISIBLE else View.GONE
+        styleToggle(continuousBtn, state.continuous, "Hands-free")
+        styleToggle(wakeBtn, state.wake, "“Hey Primus”")
+        if (pendingSend && state.running && state.session != null) {
+            pendingSend = false
+            input.post { sendTyped() }
         }
-        statusText.setTextColor(
-            when {
-                !state.running -> MUTED
-                state.label == "Paused" || state.label == "Waiting for you" -> WARN
-                state.label == "Listening" || state.label == "Working" || state.label == "Thinking" || state.label == "Speaking" -> OK_GREEN
-                else -> TEXT
-            },
-        )
-        val info = buildList {
-            state.session?.takeIf { it.isNotBlank() }?.let { add("Session $it") }
-            state.info?.takeIf { it.isNotBlank() }?.let { add(it) }
-            state.error?.takeIf { it.isNotBlank() }?.let { add("⚠ $it") }
-        }.joinToString("\n").ifEmpty { "Service is not running" }
-        infoText.text = info
-        startBtn.text = when {
-            !state.running -> "Start"
-            state.paused -> "Resume"
-            else -> "Pause"
-        }
-        startBtn.background = rounded(
-            if (state.running && !state.paused) Color.parseColor("#F1EFE9") else ACCENT,
-            12f,
-            if (state.running && !state.paused) BORDER else null,
-        )
-        startBtn.alpha = 1f
-        stopBtn.alpha = if (state.running) 1f else 0.45f
-        stopBtn.isEnabled = state.running
-        pttBtn.alpha = if (state.running) 1f else 0.55f
-        continuousBtn.alpha = if (state.running) 1f else 0.55f
-        continuousBtn.isEnabled = state.running
-        continuousBtn.text = if (state.continuous) "Continuous · On" else "Continuous · Off"
-        continuousBtn.setTextColor(if (state.continuous) Color.WHITE else TEXT)
-        continuousBtn.background = rounded(if (state.continuous) ACCENT_SOFT else Color.parseColor("#F1EFE9"), 12f, if (state.continuous) ACCENT else BORDER)
-        wakeBtn.alpha = if (state.running) 1f else 0.55f
-        wakeBtn.isEnabled = state.running
-        wakeBtn.text = if (state.wake) "Wake word · On" else "Wake word · Off"
-        wakeBtn.setTextColor(if (state.wake) Color.WHITE else TEXT)
-        wakeBtn.background = rounded(if (state.wake) ACCENT_SOFT else Color.parseColor("#F1EFE9"), 12f, if (state.wake) ACCENT else BORDER)
-        input.isEnabled = state.running
-        sendBtn.alpha = if (state.running) 1f else 0.45f
+    }
+
+    private fun styleToggle(button: TextView, on: Boolean, label: String) {
+        button.text = if (on) "✓ $label" else label
+        button.setTextColor(if (on) ACCENT else TEXT)
+        button.background = rounded(if (on) ACCENT_SOFT else CHIP, 24f, if (on) ACCENT else BORDER)
+        button.isSelected = on
     }
 
     override fun onLog(line: String) {
