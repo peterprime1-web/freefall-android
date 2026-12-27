@@ -1359,9 +1359,9 @@ class MainActivity : Activity(), AgentBus.Listener {
             .setItems(tasks.map { it.goal }.toTypedArray()) { _, which ->
                 val task = tasks[which]
                 val events = store.taskEvents(task.id)
-                val details = events.joinToString("\\n\\n") {
+                val details = events.joinToString("\n\n") {
                     it.status.name.lowercase().replace('_', ' ') + " · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.createdAtEpochMs)) +
-                        (it.summary?.takeIf { s -> s.isNotBlank() }?.let { s -> "\\n" + s } ?: "")
+                        (it.summary?.takeIf { s -> s.isNotBlank() }?.let { s -> "\n" + s } ?: "")
                 }
                 android.app.AlertDialog.Builder(this)
                     .setTitle(task.goal)
