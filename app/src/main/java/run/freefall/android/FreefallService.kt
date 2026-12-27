@@ -673,6 +673,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         val taskId = activeTaskId
         val c = client
         if (!running || taskId.isBlank() || c == null || c.closed) return false
+        stopped = true
         dropPending("user-input", "bad_command: task cancelled by the user")
         c.sendTaskStop()
         store.recordTaskCheckpoint(
