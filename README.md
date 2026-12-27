@@ -64,9 +64,9 @@ The first Phase 6 implementation adds a user-approved Android file workspace:
 - Delete files and folders only after an explicit confirmation. Folder deletion warns that contents may also be removed. Generic SAF deletion may be permanent; a recycle bin and recovery are provider-dependent and are not promised.
 - No broad storage permission or unrestricted filesystem access is requested.
 
-The file manager is currently user-driven; autonomous planner file tools, PDF/Office extraction, OCR, document generation, copy/move, duplicate detection, batch organisation and operation undo remain later Phase 6 work.
+The embedded Android planner can also use scoped file tools from chat: list folders, search names, read bounded text files, create text files/folders, rename, move, copy and delete. All paths stay inside the folder selected in **Files**. Create/rename/move/copy/delete operations require an explicit confirmation; changes are disabled in Dry-run. PDF/Office extraction, OCR, document generation, duplicate detection, batch organisation and provider-specific recovery remain later Phase 6 work.
 
-See [Phase 6 architecture and safety notes](docs/architecture/phase-6-file-management.md). This implementation has not yet been built or device-tested.
+See [Phase 6 architecture and safety notes](docs/architecture/phase-6-file-management.md). A JVM test covers the file request/result wire events, but the full Android SAF path has not yet been built or device-tested.
 
 ## Run
 
