@@ -198,6 +198,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         AgentBus.addListener(this)
         runCatching { Shizuku.addRequestPermissionResultListener(shizukuListener) }
         updatePerms()
+        refreshFileHistory()
     }
 
     override fun onPause() {
