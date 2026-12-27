@@ -65,6 +65,35 @@ This phase builds on the existing Android task history/checkpoint store and the 
 - Unit tests cover skill validation, persistence, retrieval, stale-target fallback, approval preservation, interruption, and recovery.
 - CI passes Python tests, Android unit tests, and debug APK assembly. Real-device verification remains a separate required check for accessibility-tree and UI behavior.
 
-## First implementation slice
+## Implementation status
 
-Start with 7.1: audit and test the existing `freefall.tasks.routines` recording/validation model, add durable storage and user-facing skill management, and only then connect retrieval/replay in 7.2. This sequencing prevents a premature planner integration from persisting unsafe or incomplete workflows.
+### 7.1 — Implemented in this branch
+- Android advertises the existing `routines` protocol only to its embedded brain, alongside accessibility-element support.
+- A skill candidate is produced only from an eligible user-started task whose final screen-verification probability meets the configured completion threshold.
+- The app stores candidates in the private SQLite database (schema v3). Candidates are disabled by default.
+- Activity lets the user inspect the original goal, target app and semantic steps; rename, enable, disable and delete skills.
+- Only enabled skills are sent to the authenticated embedded session. The server catalog remains session-local and bounded to 32 entries.
+
+### 7.2 — Implemented with explicit invocation
+- User invokes a skill by saying `run [skill name]` while its target app is foregrounded.
+- Android target package is checked when the skill is selected and again before each replay step.
+- Each step must resolve to exactly one current, enabled, non-dialog accessibility element. Truncated, stale, missing or ambiguous targets hand control back to fresh planning.
+- Replayed commands still pass through the existing dispatcher, safety gate, mode checks and approval path. The skill stores no approval.
+- The replay waits for a fresh frame after each action. An uncertain or refused mutation is never blindly retried.
+
+### 7.3 — Implemented through planner checkpoints
+- Complex-task guidance asks the planner to decompose work into ordered steps and emit concise `Step X/Y` notes only after observing the result.
+- It distinguishes accepted input from verified outcome and asks the planner to verify before reporting completion.
+- Existing task checkpoint persistence and Activity history display the ordered progress notes and action outcomes.
+
+### 7.4 — Implemented through bounded recovery
+- When the current screen differs, the planner receives fresh observations and replans.
+- Existing dispatcher recovery limits, turn/time limits, kill switch, approval denial and user interruption remain authoritative.
+- Routine replay falls back to a fresh plan on target mismatch or stale/ambiguous UI.
+- Interrupted tasks remain `NEEDS_REVIEW` after process restart; no saved routine or task auto-resumes.
+
+## Verification still required
+- CI must pass Python unit tests, Android unit tests and debug APK assembly.
+- Exercise on a real device with at least one safe workflow: candidate creation, review/enable, explicit invocation, target-app switch, stale accessibility target and revocation.
+- Confirm local storage migration from schema v2 to v3 on an existing install.
+- Skill capture is intentionally limited to supported semantic accessibility actions; coordinate-only and arbitrary text-entry workflows are not saved as reusable skills.
