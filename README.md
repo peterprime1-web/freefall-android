@@ -4,7 +4,7 @@ English · [中文](README.zh-CN.md)
 
 Primus is the Android application in the unified Primus assistant ecosystem. It builds on the upstream [Freefall voice and screen agent](https://github.com/walidboulanouar/freefall). One APK bundles **both sides**:
 
-- **client (Kotlin)**: screen capture, push-to-talk / continuous conversation / offline wake word, Chinese TTS, `computer.commands` execution through AccessibilityService or Shizuku, a four-tab UI and an optional overlay;
+- **client (Kotlin)**: screen capture, push-to-talk / continuous conversation / offline wake word, English-preferred Android TTS, `computer.commands` execution through AccessibilityService or Shizuku, a four-tab UI and an optional overlay;
 - **brain (Python 3.13 / Chaquopy)**: upstream `freefall serve` (v0.3.0 plus upstream main fixes through `6557f21`, MIT) with Android patches, running in-app on `127.0.0.1:8765`. No computer is required.
 
 ```
@@ -100,7 +100,7 @@ Confirmations (`confirm.request`) appear as a countdown overlay pill; timeout or
 ## Verification status
 
 - `./gradlew testDebugUnitTest`: 20 JVM tests pass — command grammar (all Android native commands), draw grammar, mapping/safety, embedded brain URL parsing, `SpeechGate` (pre-roll, click rejection, silence end, 30 s cap), and full `BrainClient` protocol round-trip against an in-test RFC 6455 WebSocket server.
-- Honor BSN-AN00 (Android 17, arm64) device tests:
+- Historical v0.3.0 Honor BSN-AN00 (Android 17, arm64) device checks, before the Phase 3 English voice changes:
   - native commands verified: `alarm`, `timer`, `volume`, `brightness`, `flashlight`, `call`, `url`, `navigate`, `share`, `sms` (fails cleanly before permission, submits after; no real SMS sent);
   - continuous conversation: Chinese audio from speakers → 3.8 s utterance auto-sent, transcribed, answered, back to Listening; second turn auto-captured without clicks;
   - offline wake word: saying 「小爱同学」 → `语音唤醒：听到「小爱同学」` → TTS 「在」 → auto-listen one utterance → brain reply spoken → back to `语音唤醒已就绪`;
@@ -114,7 +114,7 @@ Confirmations (`confirm.request`) appear as a countdown overlay pill; timeout or
 - API keys are encrypted with Android Keystore (AES-GCM) in private storage; existing plaintext keys migrate automatically (falls back to private plaintext only if Keystore is unavailable).
 - Screen understanding relies on a cloud multimodal model (vision + network); `FLAG_SECURE` screens capture blank; no offline OCR.
 - STT needs a hosted key (`openai:…`, `deepseek:asr`, …); local `parakeet`/`whisper-local` would need unbundled `onnxruntime`.
-- Wake word uses the small Vosk Chinese model (~42 MB first download), accuracy depends on noise, no low-power DSP, continuous arming costs battery; re-arm after a service restart (auto-restore depends on Android background rules); commands after waking still use brain STT.
+- Wake word uses the small Vosk English US model (downloaded on first use), accuracy depends on noise, no low-power DSP, continuous arming costs battery; re-arm after a service restart (auto-restore depends on Android background rules); commands after waking still use brain STT.
 - System TTS prefers an installed English voice where available; it is not a cloud neural voice.
 - Keep-alive: Honor/Huawei need manual auto-start/background permissions and ignored battery optimizations; after reboot/process kill MediaProjection consent is lost and the agent must be started again; Android 14+ background microphone FGS restrictions may block boot auto-restore.
 - Continuous mode has no echo cancellation; noisy rooms can trigger empty utterances; a ~0.8 s pause splits a sentence in two.
