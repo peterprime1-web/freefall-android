@@ -1333,8 +1333,15 @@ class Session:
                 self.tasks.note(result.summary or result.status, t.id)
                 if result.status == "asked":
                     self.asked.add(t.id)
-                if getattr(b, "recording", None) is not None:
-                    candidate = b.recording.candidate(result.status)
+                if (
+                    getattr(b, "recording", None) is not None
+                    and result.status == "done"
+                    and result.verified_p is not None
+                    and result.verified_p >= b.cfg.done_threshold
+                ):
+                    # A model's "done" line is not enough: only a task whose
+                    # final state passed the screen verifier can become a skill.
+                    candidate = b.recording.candidate("done")
             else:
                 message = failure_message(result)
                 if result.status == "timeout" or timed_out(result.error or ""):
