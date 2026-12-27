@@ -539,7 +539,7 @@ def _valid_file_path(value: str) -> bool:
     """A path relative to the user's approved SAF tree; never an OS path."""
     if not isinstance(value, str) or not value or len(value) > 512:
         return False
-    if value.startswith(("/", "\\\\")) or "\\\\" in value or ":" in value:
+    if value.startswith("/") or chr(92) in value or ":" in value:
         return False
     parts = value.split("/")
     return all(part not in ("", ".", "..") and not part.startswith(".") and len(part) <= 180 and all(ord(ch) >= 32 for ch in part) for part in parts)
