@@ -50,9 +50,12 @@ object FileOperationJournal {
         val list = entries(context)
         for (i in list.length() - 1 downTo 0) {
             val item = list.optJSONObject(i) ?: continue
-            if (item.optString("tree") == treeUri && !item.optBoolean("undone") &&
-                item.has("undo_operation") && item.optString("undo_operation").isNotBlank()
-            ) return item
+            if (item.optString("tree") != treeUri) continue
+            if (item.optBoolean("undone")) continue
+            // A newer irreversible operation forms a boundary: never skip over it
+            // and accidentally undo an older, unrelated change.
+            if (!item.has("undo_operation") || item.optString("undo_operation").isBlank()) return null
+            return item
         }
         return null
     }
