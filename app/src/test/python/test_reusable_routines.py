@@ -1,7 +1,7 @@
 import unittest
 
 from freefall.commands import Command
-from freefall.server.routines import catalog, match
+from freefall.server.routines import catalog, handoff, match
 from freefall.elements import ElementTable
 from freefall.tasks.routines import Recording, Routine, RoutineError, Step
 
@@ -76,6 +76,16 @@ class ReusableRoutineTests(unittest.TestCase):
         }, truncated=True)
         self.assertIsNone(step.resolve(table, "search for weather"))
         self.assertIsNone(Step("plan").resolve(table, "search for weather"))
+
+    def test_handoff_after_all_actions_does_not_repeat_or_index_past_end(self):
+        routine = Routine.read(plan())
+        class Timing:
+            extra = {}
+        class Brain:
+            timings = [Timing()]
+        message = handoff(Brain(), routine)
+        self.assertIn("all 1 actions ran", message)
+        self.assertIn("without repeating any successful action", message)
 
     def test_payload_contains_only_semantic_steps(self):
         routine = Routine.read(plan())
