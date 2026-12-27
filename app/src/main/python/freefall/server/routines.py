@@ -135,7 +135,28 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
                 return RunResult("stopped") if _stopped(session, brain) else None
     if _stopped(session, brain):
         return RunResult("stopped")  # after the last step: never reported as done
-    result = RunResult("done", "Routine finished", commands=len(routine.steps), timings=brain.timings)
+    if brain.cfg.dry_run:
+        result = RunResult("done", "Dry-run preview of saved skill", commands=len(routine.steps), timings=brain.timings)
+    else:
+        # The final input acknowledgement is not proof of the requested result.
+        # Settle the app and run the same screen verifier used by normal plans.
+        await brain._settle()
+        if _stopped(session, brain):
+            return RunResult("stopped")
+        probability = await brain._verify_done(routine.request)
+        if _stopped(session, brain):
+            return RunResult("stopped")
+        if probability is None or probability < brain.cfg.done_threshold:
+            # Hand the fresh screen to the planner with a checkpoint summary;
+            # never replay the sequence again just because verification failed.
+            return None
+        result = RunResult(
+            "done",
+            "Routine completed and final screen verified",
+            commands=len(routine.steps),
+            verified_p=probability,
+            timings=brain.timings,
+        )
     brain._log("run_done", status=result.status, summary=result.summary, turns=0, commands=result.commands)
     return result
 
