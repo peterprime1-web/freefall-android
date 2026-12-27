@@ -823,6 +823,12 @@ class MainActivity : Activity(), AgentBus.Listener {
     private fun screenLog(): View = screen {
         addView(card {
             addView(textView("Task history · tap a task for its progress, actions and status history", 13f, TEXT, bold = true))
+            addView(action("Stop current task", Color.parseColor("#FCEDEA"), Color.parseColor("#A33E32"), Color.parseColor("#E8C9C3")).apply {
+                setOnClickListener {
+                    val stopped = FreefallService.instance?.stopCurrentTask() == true
+                    toast(if (stopped) "Stop requested" else "No active task to stop")
+                }
+            })
             taskHistoryText = textView("Tasks created by Primus will appear here.", 12f, MUTED).apply {
                 setPadding(0, d(8), 0, d(8))
                 setOnClickListener { showTaskHistory() }
