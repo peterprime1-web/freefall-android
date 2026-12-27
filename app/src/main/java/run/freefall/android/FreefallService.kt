@@ -228,52 +228,16 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     .build(),
             )
             t.setSpeechRate(1.0f)
-            val zh = listOf(Locale.SIMPLIFIED_CHINESE, Locale.CHINA, Locale.CHINESE)
+            val preferred = listOf(Locale.US, Locale.UK, Locale.getDefault())
+                .distinct()
                 .firstOrNull { t.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }
-            if (zh != null) t.language = zh
-            AgentBus.log("TTS 就绪：${t.defaultEngine ?: "默认引擎"}，语言 ${t.language.toLanguageTag()}")
+            if (preferred != null) t.language = preferred
+            AgentBus.log("Text-to-speech ready: ${t.defaultEngine ?: "system engine"}, language ${t.language.toLanguageTag()}")
         }
     }
 
-    /** Brain runtime strings are English; speak the known ones in Chinese (小爱同学式). */
-    private fun localizeSpeech(raw: String): String {
-        val s = raw.trim()
-        Regex("^Stopped after (\\d+) turns? without finishing$").find(s)?.let {
-            return "尝试了${it.groupValues[1]}轮仍未完成，已停止"
-        }
-        return when {
-            s == "Task stopped: command failed or denied" -> "操作失败或被拒绝，任务已停止"
-            s == "Task stopped: stopped" || s == "Task stopped" -> "任务已停止"
-            s == "command failed or denied" -> "操作失败或被拒绝"
-            s.startsWith("Task stopped: ") -> "任务已停止：" + localizeSpeech(s.removePrefix("Task stopped: "))
-            s.startsWith("Task exceeded its time limit") -> "任务超时，已停止"
-            s.startsWith("Stopped: the same actions kept repeating") -> "相同操作反复执行没有进展，已停止"
-            s.startsWith("Stopped: every planned line was refused") -> "连续多轮操作都被拒绝，没有执行任何操作，已停止"
-            s.contains("同一位置连续点击") -> "同一位置连续点击多轮仍未完成，已停止"
-            s.startsWith("Task ended without verification") -> "任务结束，但未能确认结果"
-            s.startsWith("Task failed") -> "任务失败" + if (s.contains(":")) "，请查看日志" else ""
-            s.startsWith("Model call failed") -> "模型调用失败，请检查网络或设置"
-            s.contains("No key for") && s.contains("speech") -> "缺少语音识别密钥，请在设置里填写"
-            s.contains("permission is not granted") -> "缺少权限，请到权限页授权"
-            s.matches(Regex("^“.*” did not run: .*")) -> {
-                val reason = s.substringAfter("did not run:").trim()
-                "操作未能执行：" + when {
-                    reason.contains("no app or folder") -> "没有找到对应的应用"
-                    reason.contains("only HTTP") -> "只支持网页链接或邮箱地址"
-                    reason.contains("check the link") -> "请检查链接或邮箱地址"
-                    reason.contains("screen changed") -> "屏幕内容已变化，请重试"
-                    reason.contains("safety gate") -> "被安全策略拦截"
-                    reason.contains("mode") || reason.contains("guide") -> "当前模式不允许执行"
-                    else -> "操作失败或被拒绝"
-                }
-            }
-            s.startsWith("instant:") -> when {
-                s.contains("(ok)") -> "操作已完成"
-                else -> "操作未能执行"
-            }
-            else -> s
-        }
-    }
+    /** Keep spoken replies in English, matching the Primus Android interface. */
+    private fun localizeSpeech(raw: String): String = raw.trim()
 
     /** Speaks a reply, operation result or error through the system TTS (assistant-style voice). */
     private fun speakOut(text: String, kind: String) {
@@ -923,7 +887,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         prefs.wakeWord = true
         updateWakeLock()
         refreshLabel()
-        AgentBus.log("语音唤醒已开启（唤醒词：小爱同学），正在准备离线中文模型…")
+        AgentBus.log("Wake word enabled (say “Hey Primus”); preparing the offline English model…")
         armWakeEngine()
     }
 
@@ -952,7 +916,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             onReady = {
                 main.post {
                     if (wakeEnabled) {
-                        AgentBus.log("语音唤醒已就绪：直接说「小爱同学」")
+                        AgentBus.log("Wake word ready: say “Hey Primus”")
                         refreshLabel()
                     }
                 }
@@ -976,7 +940,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     private fun onWakeWord(phrase: String) {
         if (!wakeEnabled || !running) return
-        AgentBus.log("语音唤醒：听到「$phrase」")
+        AgentBus.log("Wake word detected: $phrase")
         wakeEngine?.stop()
         wakeEngine = null
         pendingWakeListen = true

@@ -473,6 +473,10 @@ class MainActivity : Activity(), AgentBus.Listener {
             voiceOptions.addView(continuousBtn, LinearLayout.LayoutParams(0, d(42), 1f))
             voiceOptions.addView(wakeBtn, LinearLayout.LayoutParams(0, d(42), 1f).apply { marginStart = d(8) })
             addView(voiceOptions)
+            addView(textView(
+                "Push to talk: hold while speaking. Continuous: speak naturally and pause to send. Wake word: say “Hey Primus”.",
+                11f, MUTED,
+            ).apply { setPadding(0, d(8), 0, 0) })
         })
     }
 
