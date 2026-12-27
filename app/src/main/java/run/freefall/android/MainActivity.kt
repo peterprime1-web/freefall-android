@@ -86,6 +86,7 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var store: PrimusStore
     private lateinit var chatTranscript: TextView
     private lateinit var taskHistoryText: TextView
+    private lateinit var fileAccessStatus: TextView
     private var currentConversationId: String = ""
     private lateinit var urlInput: EditText
     private lateinit var modeGroup: RadioGroup
@@ -542,10 +543,11 @@ class MainActivity : Activity(), AgentBus.Listener {
         })
         addView(card {
             addView(textView("File workspace", 13f, TEXT, bold = true))
-            addView(textView(
+            fileAccessStatus = textView(
                 if (prefs.fileTreeUri.isBlank()) "No folder has been approved yet." else "A folder grant is saved on this device. You can change or revoke it at any time.",
                 12f, MUTED,
-            ).apply { setPadding(0, d(5), 0, d(10)) })
+            ).apply { setPadding(0, d(5), 0, d(10)) }
+            addView(fileAccessStatus)
             addView(action("Open file workspace", ACCENT, Color.WHITE).apply {
                 setOnClickListener { showFileManager() }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(48)))
@@ -565,6 +567,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                             )
                         }
                         prefs.fileTreeUri = ""
+                        if (::fileAccessStatus.isInitialized) fileAccessStatus.text = "No folder has been approved yet."
                         toast("Folder access revoked")
                     }
                 }
@@ -1043,6 +1046,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                 )
             }
             prefs.fileTreeUri = ""
+            if (::fileAccessStatus.isInitialized) fileAccessStatus.text = "No folder has been approved yet."
             dialog.dismiss()
             toast("Folder access revoked")
         }
@@ -1477,11 +1481,16 @@ class MainActivity : Activity(), AgentBus.Listener {
             if (resultCode == RESULT_OK && data?.data != null) {
                 val tree = data.data!!
                 runCatching {
-                    contentResolver.takePersistableUriPermission(
-                        tree,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    val grantFlags = data.flags and (
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                     )
+                    require(grantFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0) {
+                        "The folder picker did not grant read access."
+                    }
+                    contentResolver.takePersistableUriPermission(tree, grantFlags)
                     prefs.fileTreeUri = tree.toString()
+                    if (::fileAccessStatus.isInitialized) fileAccessStatus.text =
+                        "A folder grant is saved on this device. You can change or revoke it at any time."
                     toast("Folder access granted")
                     showFileManager()
                 }.onFailure { error ->
