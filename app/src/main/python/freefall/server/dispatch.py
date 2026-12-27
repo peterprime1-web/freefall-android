@@ -516,15 +516,15 @@ class SessionBrain(Brain):
             return await Brain._dispatch(self, cmd, timing, frame, assessment, plan)
         if cmd.verb == "file":
             return await self._file_tool(cmd, timing, assessment)
-        if cmd.verb == "done" and "file" in self._turn_verbs:
+        if cmd.verb in {"done", "say"} and "file" in self._turn_verbs:
             if assessment is not None:
                 assessment.cancel()
             self.feedback.append(
-                "The done command was deferred because a file tool ran this turn. Review the file tool result in the next turn, then finish only after verifying it."
+                f"The {cmd.verb} command was deferred because a file tool ran this turn. Review the file tool result in the next turn, then report only what that result verifies."
             )
             timing.dispatched_t = self.clock.now()
             timing.extra["verdict"] = "deny"
-            timing.extra["file_tool_done_deferred"] = True
+            timing.extra["file_tool_response_deferred"] = True
             self._finish_timing(timing)
             return
         s = self.executor.s
