@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.provider.DocumentsContract
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -34,6 +35,7 @@ import java.io.File
 import rikka.shizuku.Shizuku
 import run.freefall.android.core.Mode
 import run.freefall.android.data.PrimusStore
+import run.freefall.android.files.AndroidFileManager
 import run.freefall.android.foundation.domain.AssistantMessage
 import run.freefall.android.foundation.domain.Conversation
 import run.freefall.android.foundation.domain.MessageRole
@@ -54,6 +56,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         private const val REQ_NOTIF = 1003
         private const val REQ_SMS = 1004
         private const val REQ_EXPORT_LOG = 1005
+        private const val REQ_PICK_FOLDER = 1006
         private const val REQ_SHIZUKU = 3001
         @Volatile private var recoveryPerformed = false
 
@@ -837,6 +840,13 @@ class MainActivity : Activity(), AgentBus.Listener {
             addView(action("Manage saved memories", ACCENT_SOFT, ACCENT, BORDER).apply {
                 setOnClickListener { showMemoryManager() }
             })
+            addView(action("Manage files and folders", ACCENT_SOFT, ACCENT, BORDER).apply {
+                setOnClickListener { showFileManager() }
+            })
+            addView(textView(
+                "Files stay in folders you explicitly choose. Primus can list, preview text, create, rename and delete items inside that approved folder.",
+                11f, MUTED,
+            ).apply { setPadding(0, d(7), 0, 0) })
         })
         addView(card {
             addView(textView("Activity", 12f, MUTED, bold = true).apply { setPadding(0, 0, 0, d(6)) })
@@ -861,6 +871,198 @@ class MainActivity : Activity(), AgentBus.Listener {
         })
         if (logBuffer.isEmpty()) logBuffer.append("Ready. Grant the required permissions, then tap Start.\n")
         logText.text = logBuffer
+    }
+
+
+    // ------------------------------------------------------------ user-approved file management (Phase 6)
+
+    private fun showFileManager() {
+        val saved = prefs.fileTreeUri
+        if (saved.isBlank()) {
+            pickFileFolder()
+            return
+        }
+        val tree = runCatching { Uri.parse(saved) }.getOrNull()
+        if (tree == null) {
+            prefs.fileTreeUri = ""
+            pickFileFolder()
+            return
+        }
+        val root = runCatching {
+            DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        }.getOrElse {
+            prefs.fileTreeUri = ""
+            pickFileFolder()
+            return
+        }
+        showFileDirectory(tree, root, null)
+    }
+
+    private fun pickFileFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            )
+        runCatching { startActivityForResult(intent, REQ_PICK_FOLDER) }
+            .onFailure { toast("This device does not provide folder access.") }
+    }
+
+    private fun showFileDirectory(tree: Uri, directory: Uri, parent: Uri?) {
+        val entries = runCatching {
+            AndroidFileManager.listChildren(contentResolver, tree, directory)
+        }.getOrElse {
+            toast("Could not read this folder: ${it.message ?: "access denied"}")
+            return
+        }
+        val folderName = runCatching {
+            contentResolver.query(directory, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else "Approved folder"
+            }
+        }.getOrNull() ?: "Approved folder"
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(16), d(8), d(16), 0)
+        }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(action("New file", ACCENT_SOFT, ACCENT, BORDER).apply {
+            setOnClickListener { showCreateTextFile(directory, tree, parent) }
+        }, LinearLayout.LayoutParams(0, d(42), 1f))
+        controls.addView(action("New folder", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+            setOnClickListener { showCreateFolder(directory, tree, parent) }
+        }, LinearLayout.LayoutParams(0, d(42), 1f).apply { marginStart = d(6) })
+        controls.addView(action("Change", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+            setOnClickListener { pickFileFolder() }
+        }, LinearLayout.LayoutParams(0, d(42), 1f).apply { marginStart = d(6) })
+        layout.addView(controls)
+        val list = ListView(this)
+        val labels = entries.map { entry ->
+            val prefix = if (entry.isDirectory) "📁  " else "📄  "
+            prefix + entry.name + if (entry.size != null && !entry.isDirectory) "  ·  " + android.text.format.Formatter.formatFileSize(this, entry.size) else ""
+        }
+        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+        layout.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(340)))
+        list.setOnItemClickListener { _, _, position, _ ->
+            val entry = entries.getOrNull(position) ?: return@setOnItemClickListener
+            if (entry.isDirectory) {
+                showFileDirectory(tree, entry.uri, directory)
+            } else {
+                showFileActions(entry, tree, directory, parent)
+            }
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(folderName)
+            .setView(layout)
+            .setNeutralButton(if (parent != null) "Up" else "Close") { _, _ ->
+                if (parent != null) showFileDirectory(tree, parent, null)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showFileActions(entry: AndroidFileManager.Entry, tree: Uri, directory: Uri, parent: Uri?) {
+        val actions = if (AndroidFileManager.isPreviewableText(entry)) {
+            arrayOf("Preview", "Open with another app", "Rename", "Delete")
+        } else {
+            arrayOf("Open with another app", "Rename", "Delete")
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle(entry.name)
+            .setItems(actions) { _, selected ->
+                val action = actions[selected]
+                when (action) {
+                    "Preview" -> {
+                        val preview = runCatching { AndroidFileManager.readText(contentResolver, entry.uri) }
+                        preview.onSuccess { content ->
+                            val body = TextView(this).apply {
+                                text = content
+                                setTextIsSelectable(true)
+                                setPadding(d(16), d(12), d(16), d(12))
+                                typeface = Typeface.MONOSPACE
+                                textSize = 12f
+                            }
+                            val scroll = ScrollView(this).apply { addView(body) }
+                            android.app.AlertDialog.Builder(this).setTitle(entry.name)
+                                .setView(scroll).setPositiveButton("Close", null).show()
+                        }.onFailure { toast(it.message ?: "Could not preview file") }
+                    }
+                    "Open with another app" -> runCatching {
+                        startActivity(AndroidFileManager.openIntent(entry.uri, entry.mimeType))
+                    }.onFailure { toast("No app can open this file.") }
+                    "Rename" -> {
+                        val field = EditText(this).apply {
+                            setText(entry.name)
+                            setSelection(text.length)
+                        }
+                        android.app.AlertDialog.Builder(this).setTitle("Rename item").setView(field)
+                            .setMessage("The item stays in its current approved folder.")
+                            .setPositiveButton("Rename") { _, _ ->
+                                runCatching { AndroidFileManager.rename(contentResolver, entry.uri, field.text.toString()) }
+                                    .onSuccess { showFileDirectory(tree, directory, parent); toast("Renamed") }
+                                    .onFailure { toast(it.message ?: "Rename failed") }
+                            }.setNegativeButton("Cancel", null).show()
+                    }
+                    "Delete" -> android.app.AlertDialog.Builder(this)
+                        .setTitle("Delete permanently?")
+                        .setMessage(
+                            "Delete “${entry.name}” from the selected storage provider? This may permanently remove the item. " +
+                                "A recycle bin is provider-dependent; Primus cannot promise recovery."
+                        )
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ ->
+                            runCatching { AndroidFileManager.delete(contentResolver, entry.uri) }
+                                .onSuccess { deleted ->
+                                    if (deleted) {
+                                        toast("Deleted ${entry.name}")
+                                        showFileDirectory(tree, directory, parent)
+                                    } else toast("The provider did not delete this item.")
+                                }
+                                .onFailure { toast(it.message ?: "Delete failed") }
+                        }.show()
+                }
+            }.show()
+    }
+
+    private fun showCreateTextFile(directory: Uri, tree: Uri, parent: Uri?) {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(18), d(8), d(18), 0)
+        }
+        val name = EditText(this).apply { hint = "example.txt"; setSingleLine(true) }
+        val content = EditText(this).apply {
+            hint = "File contents"
+            minLines = 4
+            maxLines = 8
+            gravity = Gravity.TOP
+        }
+        layout.addView(name)
+        layout.addView(content)
+        android.app.AlertDialog.Builder(this).setTitle("Create text file").setView(layout)
+            .setMessage("Creates a new file in the currently approved folder.")
+            .setPositiveButton("Create") { _, _ ->
+                val filename = name.text.toString().trim()
+                val mime = when (filename.substringAfterLast('.', "").lowercase()) {
+                    "md" -> "text/markdown"
+                    "csv" -> "text/csv"
+                    "json" -> "application/json"
+                    "xml" -> "application/xml"
+                    else -> "text/plain"
+                }
+                runCatching { AndroidFileManager.createTextFile(contentResolver, directory, filename, content.text.toString(), mime) }
+                    .onSuccess { toast("File created"); showFileDirectory(tree, directory, parent) }
+                    .onFailure { toast(it.message ?: "Could not create file") }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showCreateFolder(directory: Uri, tree: Uri, parent: Uri?) {
+        val name = EditText(this).apply { hint = "Folder name"; setSingleLine(true) }
+        android.app.AlertDialog.Builder(this).setTitle("Create folder").setView(name)
+            .setPositiveButton("Create") { _, _ ->
+                runCatching { AndroidFileManager.createFolder(contentResolver, directory, name.text.toString()) }
+                    .onSuccess { toast("Folder created"); showFileDirectory(tree, directory, parent) }
+                    .onFailure { toast(it.message ?: "Could not create folder") }
+            }.setNegativeButton("Cancel", null).show()
     }
 
     // ------------------------------------------------------------ helpers
@@ -1182,6 +1384,23 @@ class MainActivity : Activity(), AgentBus.Listener {
     @Deprecated("Activity result API not used to keep the project free of AndroidX")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PICK_FOLDER) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                val tree = data.data!!
+                runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        tree,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                    prefs.fileTreeUri = tree.toString()
+                    toast("Folder access granted")
+                    showFileManager()
+                }.onFailure { error ->
+                    toast("Could not retain folder access: ${error.message ?: "permission error"}")
+                }
+            }
+            return
+        }
         if (requestCode == REQ_EXPORT_LOG) {
             if (resultCode == RESULT_OK && data?.data != null) {
                 Thread {
