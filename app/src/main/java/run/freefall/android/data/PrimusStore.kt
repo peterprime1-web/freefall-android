@@ -458,7 +458,7 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
         }
         if (existing != null) return existing
         val currentSkills = skills()
-        if (currentSkills.size >= 100) return null
+        if (currentSkills.size >= 32) return null
         val usedNames = currentSkills.map { it.name.lowercase() }.toMutableSet()
         val baseName = request.take(64)
         var name = baseName
