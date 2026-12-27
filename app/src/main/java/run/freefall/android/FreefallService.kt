@@ -686,6 +686,11 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         return true
     }
 
+    private fun sendAudioEndWithContext(target: BrainClient? = client) {
+        val approved = store.memories().take(20).map { it.content }
+        target?.sendAudioEnd(lastPointerX, lastPointerY, approved)
+    }
+
     fun sendText(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
@@ -858,7 +863,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             refreshLabel()
             return
         }
-        runCatching { client?.sendAudioEnd(lastPointerX, lastPointerY) }
+        runCatching { sendAudioEndWithContext() }
         brainLabel = "Thinking"
         refreshLabel()
     }
@@ -1093,7 +1098,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     brainLabel = "Thinking"
                     brainDetail = null
                     for (part in parts!!) c.sendAudio(audioSeq.getAndIncrement(), part)
-                    c.sendAudioEnd(lastPointerX, lastPointerY)
+                    sendAudioEndWithContext(c)
                 }
             }
         }
@@ -1347,6 +1352,24 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 }
             }
         }
+    }
+
+    override fun onTranscript(text: String) {
+        val transcript = text.trim()
+        if (transcript.isEmpty()) return
+        val conversationId = conversationForCurrentTurn.ifBlank { prefs.activeConversationId }
+        if (conversationId.isBlank()) return
+        val conversation = store.getConversation(conversationId) ?: return
+        store.appendMessage(
+            AssistantMessage(
+                UUID.randomUUID().toString(),
+                conversation.id,
+                MessageRole.USER,
+                transcript,
+                System.currentTimeMillis(),
+            ),
+        )
+        AgentBus.log("Voice transcript saved to conversation")
     }
 
     override fun onSay(text: String) {
