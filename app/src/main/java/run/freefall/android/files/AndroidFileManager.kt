@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 
 /** SAF-only file operations. Every URI comes from a folder explicitly selected by the user. */
 object AndroidFileManager {
@@ -181,6 +182,35 @@ object AndroidFileManager {
                 "This file format is not supported for assistant reading."
             }
         }
+        fun fileCategory(name: String): String {
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return when (ext) {
+                "pdf", "doc", "docx", "odt", "rtf", "txt", "md" -> "Documents"
+                "xls", "xlsx", "csv" -> "Spreadsheets"
+                "ppt", "pptx" -> "Presentations"
+                "jpg", "jpeg", "png", "gif", "webp", "bmp", "svg" -> "Images"
+                "mp3", "wav", "m4a", "ogg", "flac" -> "Audio"
+                "mp4", "mkv", "mov", "webm", "avi" -> "Video"
+                "zip", "7z", "rar", "gz", "tar" -> "Archives"
+                "kt", "java", "py", "js", "ts", "html", "css", "json", "xml", "c", "cpp", "rs" -> "Code"
+                else -> "Other"
+            }
+        }
+        fun digest(uri: Uri, limit: Long): String? {
+            val md = MessageDigest.getInstance("SHA-256")
+            var total = 0L
+            resolver.openInputStream(uri)?.use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    if (total > limit) return null
+                    md.update(buffer, 0, n)
+                }
+            } ?: return null
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
         fun mimeFor(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
             "md" -> "text/markdown"
             "csv" -> "text/csv"
@@ -198,6 +228,53 @@ object AndroidFileManager {
             else -> "text/plain"
         }
         return when (operation) {
+            "duplicates" -> {
+                checkNotCancelled()
+                val rootDir = directory(path)
+                val groups = LinkedHashMap<String, MutableList<String>>()
+                var visited = 0
+                var skippedLarge = 0
+                fun walk(dir: Uri, prefix: String, depth: Int) {
+                    if (depth > 4 || visited >= 250) return
+                    for (entry in listChildren(resolver, treeUri, dir).filterNot { it.name.startsWith(".") }) {
+                        checkNotCancelled()
+                        visited++
+                        val relative = if (prefix.isEmpty()) entry.name else "$prefix/${entry.name}"
+                        if (!entry.isDirectory && (entry.size ?: 0L) in 1..(8L * 1024 * 1024)) {
+                            val hash = digest(entry.uri, 8L * 1024 * 1024)
+                            if (hash != null) groups.getOrPut(hash) { ArrayList() }.add(relative)
+                            else skippedLarge++
+                        } else if (!entry.isDirectory && (entry.size ?: 0L) > 8L * 1024 * 1024) skippedLarge++
+                        if (entry.isDirectory && depth < 4) walk(entry.uri, relative, depth + 1)
+                        if (visited >= 250) break
+                    }
+                }
+                walk(rootDir, path, 0)
+                val duplicates = groups.values.filter { it.size > 1 }.take(30)
+                if (duplicates.isEmpty()) "No duplicate files found in the scanned area (up to 250 files, depth 4)."
+                else duplicates.joinToString("\n\n") { group -> "Matching content:\n" + group.joinToString("\n") }
+                    .take(9_000) + if (visited >= 250 || skippedLarge > 0) "\n\n[Scan bounded: visited=$visited, skipped large files=$skippedLarge.]" else ""
+            }
+            "organize" -> {
+                checkNotCancelled()
+                val dir = directory(path)
+                val files = listChildren(resolver, treeUri, dir).filterNot { it.isDirectory || it.name.startsWith(".") }
+                require(files.size <= 100) { "Organisation is limited to 100 top-level files at a time." }
+                var moved = 0
+                var skipped = 0
+                val reasons = ArrayList<String>()
+                for (entry in files) {
+                    checkNotCancelled()
+                    val category = fileCategory(entry.name)
+                    val folder = listChildren(resolver, treeUri, dir).firstOrNull { it.isDirectory && it.name == category }?.uri
+                        ?: runCatching { createFolder(resolver, dir, category) }.getOrNull()
+                    if (folder == null) { skipped++; continue }
+                    val result = runCatching { DocumentsContract.moveDocument(resolver, entry.uri, dir, folder) }.getOrNull()
+                    if (result != null) moved++ else { skipped++; if (reasons.size < 4) reasons.add(entry.name) }
+                }
+                "Organised $moved of ${files.size} files into type folders; skipped $skipped. No file contents were changed." +
+                    if (reasons.isNotEmpty()) "\nProvider did not move: " + reasons.joinToString(", ") else ""
+            }
             "list" -> {
                 checkNotCancelled()
                 val dir = directory(path)
