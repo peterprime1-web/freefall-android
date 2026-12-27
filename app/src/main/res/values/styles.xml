@@ -5,8 +5,10 @@
         <item name="android:colorAccent">#C4633F</item>
         <item name="android:navigationBarColor">#0B0D12</item>
         <item name="android:statusBarColor">#0B0D12</item>
-        <item name="android:textColorPrimary">#EDEFF5</item>
-        <item name="android:textColorSecondary">#9AA3B2</item>
+        <item name="android:textColorPrimary">#24221F</item>
+        <item name="android:textColorSecondary">#77736A</item>
         <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>
