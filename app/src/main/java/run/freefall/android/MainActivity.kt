@@ -125,7 +125,8 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var mimoInput: EditText
     private lateinit var extraEnvInput: EditText
     private lateinit var maxTurnsInput: EditText
-    private lateinit var confirmCheck: CheckBox
+    private var approvalStatusView: TextView? = null
+    private val approvalTick = object : Runnable { override fun run() { renderTemporaryApproval() } }
     private lateinit var headerStatus: TextView
     private lateinit var screens: List<View>
     private lateinit var navItems: List<LinearLayout>
@@ -218,6 +219,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         updatePerms()
         refreshFileHistory()
         renderSessionHint()
+        renderTemporaryApproval()
         renderConversation()
     }
 
@@ -242,7 +244,6 @@ class MainActivity : Activity(), AgentBus.Listener {
         prefs.mimoKey = mimoInput.text.toString()
         prefs.extraEnv = extraEnvInput.text.toString()
         prefs.maxTurns = (maxTurnsInput.text.toString().trim().toIntOrNull() ?: 0).coerceIn(0, 9999)
-        prefs.confirmations = confirmCheck.isChecked
     }
 
     // ------------------------------------------------------------ UI shell
@@ -432,11 +433,11 @@ class MainActivity : Activity(), AgentBus.Listener {
                 withRunningService { if (AgentBus.state.wake) it.stopWakeWord() else it.startWakeWord() }
             }
         }
-        stopBtn = action("■ Stop", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+        stopBtn = action("■ Stop task", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
             visibility = View.GONE
             setOnClickListener {
-                startService(Intent(this@MainActivity, FreefallService::class.java).setAction(FreefallService.ACTION_STOP))
-                AgentBus.log("Stopping Primus…")
+                val stopped = FreefallService.instance?.stopCurrentTask() == true
+                toast(if (stopped) "Stopping current task…" else "No active task to stop")
             }
         }
         chips.addView(continuousBtn)
@@ -805,15 +806,22 @@ class MainActivity : Activity(), AgentBus.Listener {
             }
             addView(consentCheck)
 
-            confirmCheck = CheckBox(this@MainActivity).apply {
-                text = "Ask me first (off: risky actions run on their own)"
-                setTextColor(TEXT)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                isChecked = prefs.confirmations
-                buttonTintList = android.content.res.ColorStateList.valueOf(ACCENT)
-                setOnCheckedChangeListener { _, checked -> prefs.confirmations = checked }
+            addView(divider())
+            addView(textView("Temporary global approval", 14f, TEXT, bold = true).apply { setPadding(0, d(12), 0, d(4)) })
+            addView(textView("Approve all assistant action-confirmation requests for a limited time. Android permissions, folder access, screen-capture consent, safety modes and protected-app restrictions still apply. The grant ends when time expires, Primus stops, or the app process restarts.", 12f, MUTED))
+            approvalStatusView = textView("", 13f, TEXT, bold = true).apply { setPadding(0, d(10), 0, d(8)) }
+            addView(approvalStatusView)
+            val approvalRow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            for (minutes in listOf(5, 10, 15, 30, 60)) {
+                approvalRow.addView(action("${minutes}m", ACCENT_SOFT, ACCENT, BORDER).apply {
+                    setOnClickListener { TemporaryApproval.grant(minutes); renderTemporaryApproval(); AgentBus.log("Global action approval granted for $minutes minutes") }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(4) })
             }
-            addView(confirmCheck)
+            addView(approvalRow)
+            addView(action("Revoke approval now", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+                setOnClickListener { TemporaryApproval.revoke(); renderTemporaryApproval(); AgentBus.log("Global action approval revoked") }
+            }, fill(8))
+            renderTemporaryApproval()
 
             speakCheck = CheckBox(this@MainActivity).apply {
                 text = "Read replies aloud"
@@ -1639,11 +1647,6 @@ class MainActivity : Activity(), AgentBus.Listener {
         prefs.driveConsent = consentCheck.isChecked
         prefs.speakReplies = speakCheck.isChecked
         saveBrainSettings()
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            startRequested = true
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
-            return
-        }
         if (mode == Mode.DRIVE && !consentCheck.isChecked) {
             pendingSend = false
             toast("Allow screen control, or pick another mode")
@@ -2026,6 +2029,17 @@ class MainActivity : Activity(), AgentBus.Listener {
             })
             taskList.addView(divider())
         }
+    }
+
+    private fun renderTemporaryApproval() {
+        val view = approvalStatusView ?: return
+        val remaining = TemporaryApproval.remainingMs()
+        view.text = if (remaining > 0L) {
+            val seconds = (remaining / 1000L).toInt()
+            "Global approval active · %02d:%02d remaining".format(java.util.Locale.US, seconds / 60, seconds % 60)
+        } else "Global approval inactive · individual confirmation required"
+        view.removeCallbacks(approvalTick)
+        if (remaining > 0L) view.postDelayed(approvalTick, 1000L)
     }
 
     private fun renderSessionHint() {
