@@ -19,10 +19,12 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -1231,56 +1233,106 @@ class MainActivity : Activity(), AgentBus.Listener {
                     MessageRole.TOOL -> "Activity"
                     MessageRole.SYSTEM -> "System"
                 }
-                "$speaker\n\${message.content}"
+                "$speaker\n${message.content}"
             }
         }
     }
 
     private fun showConversationHistory() {
-        val conversations = store.listConversations()
-        if (conversations.isEmpty()) { toast("No saved conversations yet"); return }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Conversation history")
-            .setItems(conversations.map { it.title }.toTypedArray()) { _, which ->
-                val selected = conversations[which]
-                android.app.AlertDialog.Builder(this)
-                    .setTitle(selected.title)
-                    .setItems(arrayOf("Open", "Rename", "Delete")) { _, action ->
-                        when (action) {
-                            0 -> {
-                                currentConversationId = selected.id
-                                prefs.activeConversationId = selected.id
-                                renderConversation()
-                            }
-                            1 -> {
-                                val field = EditText(this).apply { setText(selected.title); setSelection(text.length) }
-                                android.app.AlertDialog.Builder(this).setTitle("Rename conversation").setView(field)
-                                    .setPositiveButton("Save") { _, _ ->
-                                        val title = field.text.toString().trim()
-                                        if (title.isNotEmpty()) store.saveConversation(selected.copy(title = title, updatedAtEpochMs = System.currentTimeMillis()))
-                                    }.setNegativeButton("Cancel", null).show()
-                            }
-                            2 -> android.app.AlertDialog.Builder(this).setTitle("Delete conversation?")
-                                .setMessage("Its messages will also be deleted from this device.")
-                                .setPositiveButton("Delete") { _, _ ->
-                                    store.deleteConversation(selected.id)
-                                    if (currentConversationId == selected.id) createNewConversation()
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(18), d(8), d(18), 0)
+        }
+        val search = EditText(this).apply {
+            hint = "Search conversations"
+            setSingleLine(true)
+        }
+        val list = ListView(this)
+        layout.addView(search)
+        layout.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(360)))
+        val rows = ArrayList<Conversation>()
+        val adapter = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, ArrayList())
+        list.adapter = adapter
+        fun refresh(query: String) {
+            val q = query.trim().lowercase()
+            rows.clear()
+            rows.addAll(store.listConversations().filter { conversation ->
+                q.isEmpty() || conversation.title.lowercase().contains(q) ||
+                    store.messagesFor(conversation.id).any { it.content.lowercase().contains(q) }
+            })
+            adapter.clear()
+            adapter.addAll(rows.map { it.title })
+            adapter.notifyDataSetChanged()
+        }
+        fun actions(selected: Conversation) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle(selected.title)
+                .setItems(arrayOf("Rename", "Delete")) { _, action ->
+                    when (action) {
+                        0 -> {
+                            val field = EditText(this).apply { setText(selected.title); setSelection(text.length) }
+                            android.app.AlertDialog.Builder(this).setTitle("Rename conversation").setView(field)
+                                .setPositiveButton("Save") { _, _ ->
+                                    val title = field.text.toString().trim()
+                                    if (title.isNotEmpty()) {
+                                        store.saveConversation(selected.copy(title = title, updatedAtEpochMs = System.currentTimeMillis()))
+                                        refresh(search.text.toString())
+                                    }
                                 }.setNegativeButton("Cancel", null).show()
                         }
-                    }.show()
-            }.setNegativeButton("Close", null).show()
+                        1 -> android.app.AlertDialog.Builder(this).setTitle("Delete conversation?")
+                            .setMessage("Its messages will also be deleted from this device.")
+                            .setPositiveButton("Delete") { _, _ ->
+                                store.deleteConversation(selected.id)
+                                if (currentConversationId == selected.id) createNewConversation()
+                                refresh(search.text.toString())
+                            }.setNegativeButton("Cancel", null).show()
+                    }
+                }.show()
+        }
+        list.setOnItemClickListener { _, _, position, _ ->
+            val selected = rows.getOrNull(position) ?: return@setOnItemClickListener
+            currentConversationId = selected.id
+            prefs.activeConversationId = selected.id
+            renderConversation()
+            toast("Conversation opened")
+        }
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            rows.getOrNull(position)?.let(::actions)
+            true
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = refresh(s?.toString().orEmpty())
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        refresh("")
+        android.app.AlertDialog.Builder(this).setTitle("Conversation history")
+            .setView(layout).setNegativeButton("Close", null).show()
     }
 
     private fun showMemoryManager() {
         val memories = store.memories()
         val labels = memories.map { it.content }.toTypedArray()
         android.app.AlertDialog.Builder(this)
-            .setTitle("Saved memories · \${memories.size}")
+            .setTitle("Saved memories · " + memories.size)
             .setItems(labels) { _, which ->
                 val memory = memories[which]
-                android.app.AlertDialog.Builder(this).setMessage("Delete this saved memory?\n\n\${memory.content}")
-                    .setPositiveButton("Delete") { _, _ -> store.deleteMemory(memory.id); showMemoryManager() }
-                    .setNegativeButton("Keep", null).show()
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Saved memory")
+                    .setItems(arrayOf("Edit", "Delete")) { _, action ->
+                        when (action) {
+                            0 -> {
+                                val field = EditText(this).apply { setText(memory.content); setSelection(text.length) }
+                                android.app.AlertDialog.Builder(this).setTitle("Edit memory").setView(field)
+                                    .setPositiveButton("Save") { _, _ -> store.updateMemory(memory.id, field.text.toString()) }
+                                    .setNegativeButton("Cancel", null).show()
+                            }
+                            1 -> android.app.AlertDialog.Builder(this).setMessage("Delete this saved memory?")
+                                .setPositiveButton("Delete") { _, _ -> store.deleteMemory(memory.id); showMemoryManager() }
+                                .setNegativeButton("Keep", null).show()
+                        }
+                    }.show()
             }
             .setPositiveButton("Add memory") { _, _ ->
                 val field = EditText(this).apply { hint = "A fact or preference Primus may remember" }
@@ -1294,7 +1346,8 @@ class MainActivity : Activity(), AgentBus.Listener {
                             .onSuccess { toast("Memory saved on this device") }
                             .onFailure { toast("Could not save memory") }
                     }.setNegativeButton("Cancel", null).show()
-            }.setNegativeButton("Close", null).show()
+            }
+            .setNegativeButton("Close", null).show()
     }
 
     private fun renderTaskHistory() {
@@ -1302,7 +1355,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         val tasks = store.tasks()
         taskHistoryText.text = if (tasks.isEmpty()) "Tasks created by Primus will appear here."
         else tasks.take(20).joinToString("\n\n") {
-            "• \${it.status.name.lowercase().replace('_', ' ')} — \${it.goal}\n  \${it.resultSummary.orEmpty()}"
+            "• ${it.status.name.lowercase().replace('_', ' ')} — ${it.goal}\n  ${it.resultSummary.orEmpty()}"
         }
     }
 
