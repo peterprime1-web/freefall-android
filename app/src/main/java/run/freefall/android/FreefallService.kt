@@ -549,6 +549,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private fun shutdown(message: String?) {
         if (shuttingDown) return
         shuttingDown = true
+        TemporaryApproval.revoke()
         try {
             val wasActive = running || client != null || capture != null || overlay != null
             running = false
