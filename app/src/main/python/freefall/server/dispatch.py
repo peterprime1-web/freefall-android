@@ -622,7 +622,7 @@ class SessionBrain(Brain):
                 confirm_id = "file_confirm_" + uuid.uuid4().hex
                 summary = f"Primus wants to {op} {cmd.args.get('path', '')}"
                 if op == "delete":
-                    summary += ". This may permanently delete the item; recovery is not guaranteed"
+                    summary += ". If this is a folder, its contents may also be removed. This may be permanent; recovery is not guaranteed"
                 elif op in {"move", "copy"}:
                     summary += f" into {cmd.args.get('destination', '')}"
                 elif op == "rename":
