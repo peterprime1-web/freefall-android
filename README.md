@@ -4,7 +4,7 @@ English · [中文](README.zh-CN.md)
 
 Primus is the Android application in the unified Primus assistant ecosystem. It builds on the upstream [Freefall voice and screen agent](https://github.com/walidboulanouar/freefall). One APK bundles **both sides**:
 
-- **client (Kotlin)**: screen capture, push-to-talk / continuous conversation / offline wake word, English-preferred Android TTS, `computer.commands` execution through AccessibilityService or Shizuku, a four-tab UI and an optional overlay;
+- **client (Kotlin)**: screen capture, push-to-talk / continuous conversation / offline wake word, English-preferred Android TTS, `computer.commands` execution through AccessibilityService or Shizuku, a five-tab UI and an optional overlay;
 - **brain (Python 3.13 / Chaquopy)**: upstream `freefall serve` (v0.3.0 plus upstream main fixes through `6557f21`, MIT) with Android patches, running in-app on `127.0.0.1:8765`. No computer is required.
 
 ```
@@ -53,9 +53,21 @@ The Android client now records durable planner progress and safe action-outcome 
 
 See [Phase 5 architecture notes](docs/architecture/phase-5-autonomous-execution.md) for behaviour, boundaries and deferred device checks. File/document management remains Phase 6. Tests, build, APK generation and device verification are deferred until the user can test.
 
+## Phase 6 — file management and productivity
+
+Primus now includes a folder workspace based on Android's Storage Access Framework (SAF). The user explicitly selects one folder; Primus retains only that grant, supports switching/revocation, and does not request broad storage access.
+
+The Files tab supports nested browsing, name filtering, text/document preview, opening files in installed apps, file/folder creation, rename and confirmed deletion.
+
+The embedded Android planner has scoped file tools for list, recursive name search, read, create, mkdir, rename, move, copy, delete, duplicate detection, file-type organisation and one-step undo. Assistant paths are relative to the approved folder. The Android client verifies the SAF permission before each operation. Mutations require an explicit overlay confirmation and are blocked in Dry-run; if confirmation is unavailable or declined, no change is made.
+
+Document support includes bounded DOCX/XLSX/PPTX text extraction and local ML Kit OCR for PDF pages and images. Primus can generate basic PDF, DOCX, XLSX and PPTX documents as well as text/Markdown/CSV/JSON/XML. Office generation is intentionally simple text/table-based rather than full-fidelity formatting. Duplicate scans and organisation are bounded; provider support for copy/move varies. The private file journal records operation names and relative paths and supports best-effort undo for recent reversible changes. Deletion itself is not undoable and may be permanent because Android providers do not share a universal recycle bin.
+
+See [Phase 6 architecture, limitations and device checklist](docs/architecture/phase-6-file-management.md). GitHub Actions checks Python syntax/parser tests, Gradle unit tests and a debug APK build. Real-device SAF/OCR/provider testing remains necessary.
+
 ## Run
 
-Four bottom tabs: **运行** (setup check card, status, one state-machine primary button Start/Pause/Resume + Stop service, PTT, continuous conversation, wake word default on, typed input), **设置** (brain URL, embedded brain, provider/decider/stt, API keys/env), **权限** (safety mode, Drive consent, confirmations, voice playback, desktop chip toggle, permission/keep-alive list, Quick Settings tile, sensitive-app blocklist, Root/Shizuku), **日志** (live log, also `files/freefall.log`).
+Five bottom tabs: **Chat** (conversation, voice and typed input), **Files** (user-approved folder workspace), **Settings** (brain, models, keys and environment), **Safety** (safety mode, Drive consent, confirmations, permissions and keep-alive), and **Activity** (task history, saved memories and logs).
 
 1. Install the APK. Grant in **权限**: microphone, Primus accessibility (can stay enabled together with GKD; on Android 13+ sideloaded installs first allow restricted settings in 系统设置 → 应用 → Primus → ⋮), notifications (optional), overlay (only needed for bubbles/confirmations/drawings); SMS and WRITE_SETTINGS only for `sms`/`brightness`.
 2. Fill models in **设置**: new installs default to Gemini `provider=gemini:gemini-2.5-flash`, `GEMINI_API_KEY=…`, and `decider=local`. The bundled Gemini provider streams text and accepts screen images for multimodal understanding. The Gemini key has its own Android Keystore-encrypted field. You can still select MiMo (`provider=mimo:mimo-v2.6-flash`, `MIMO_API_KEY=…`) or DeepSeek (`provider=deepseek:deepseek-flash`, `DEEPSEEK_API_KEY=…`). Speech-to-text is configured separately in the `stt` field. Keep the brain URL `ws://127.0.0.1:8765/v1/session`.
@@ -169,7 +181,7 @@ app/src/main/java/run/freefall/android/
   OverlayController.kt     optional chip / bubble / confirm pill / drawing layer
   ScreenCapture.kt         MediaProjection → JPEG frames
   VoiceRecorder.kt         24 kHz PCM16 recorder
-  MainActivity.kt          four tabs + permissions/keep-alive/chip toggle
+  MainActivity.kt          chat, files, settings, safety and activity tabs
 app/src/main/python/freefall/  upstream package + Android patches
 app/src/main/python/freefall_android.py  Kotlin↔Python bridge
 ```
