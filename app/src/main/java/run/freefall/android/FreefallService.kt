@@ -689,8 +689,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             .map { it.first }
         val request = if (savedMemories.isEmpty()) t else buildString {
             append(t)
-            append("\\n\\nRelevant user-approved memory (use only when relevant):")
-            savedMemories.forEach { append("\\n- "); append(it) }
+            append("\n\nRelevant user-approved memory (use only when relevant):")
+            savedMemories.forEach { append("\n- "); append(it) }
         }
         c.sendTextRequest(request)
     }
