@@ -595,71 +595,85 @@ class SessionBrain(Brain):
         s = self.executor.s
         if assessment is not None:
             assessment.cancel()
-        if self.interrupted.is_set() or self.killswitch.stopped:
-            timing.extra["file_tool"] = "stopped"
-            return
-        if s.platform != "android" or "files" not in s.capabilities or s.local:
-            message = "File tools are available only in Primus Android with the Files capability."
-            self.feedback.append(message)
-            timing.extra["file_tool"] = "unavailable"
-            return
-        op = cmd.args["op"]
-        mutating = op in {"create", "mkdir", "rename", "delete", "move", "copy"}
-        if mutating and s.mode == "dry-run":
-            self.feedback.append(
-                f"File operation {op} was not run because Primus is in Dry-run. Switch to Background or Drive to make file changes."
-            )
-            timing.extra["file_tool"] = "dry_run"
-            return
-        if mutating:
-            confirm_id = "file_confirm_" + uuid.uuid4().hex
-            summary = f"Primus wants to {op} {cmd.args.get('path', '')}"
-            if op == "delete":
-                summary += ". This may permanently delete the item; recovery is not guaranteed"
-            elif op in {"move", "copy"}:
-                summary += f" into {cmd.args.get('destination', '')}"
-            elif op == "rename":
-                summary += f" to {cmd.args.get('destination', '')}"
-            approved = await s.request(
-                confirm_id,
-                "confirm.request",
-                60,
-                confirm_id=confirm_id,
-                cmd_id=getattr(s, "cmd_id", None) or "",
-                summary=summary,
-                countdown_s=60,
-            )
-            if approved is not True:
-                self.feedback.append(f"File operation {op} was not approved; nothing changed.")
-                self.confirmed.append(f"file {op} (not approved)")
-                timing.extra["file_tool"] = "denied"
+        self._turn_verbs.add("file")
+        self._showed = True
+        try:
+            if self.interrupted.is_set() or self.killswitch.stopped:
+                timing.extra["file_tool"] = "stopped"
+                timing.extra["verdict"] = "deny"
                 return
-        request_id = "file_" + uuid.uuid4().hex
-        payload = {
-            "request_id": request_id,
-            "operation": op,
-            "path": cmd.args.get("path", ""),
-            "query": cmd.args.get("query", ""),
-            "content": cmd.args.get("content", ""),
-            "destination": cmd.args.get("destination", ""),
-        }
-        result = await s.request(request_id, "file.request", 45, **payload)
-        timing.dispatched_t = self.clock.now()
-        if not isinstance(result, dict):
-            message = "The Android file operation timed out. No success can be assumed."
-            self.feedback.append(message)
-            timing.extra["file_tool"] = "timeout"
-            return
-        if result.get("ok") is True:
-            output = str(result.get("output") or "File operation completed.")[:12_000]
-            self.feedback.append(f"File tool result ({op}): {output}")
-            self.confirmed.append(f"file {op} (completed)")
-            timing.extra["file_tool"] = "success"
-        else:
-            error = str(result.get("error") or "The Android file operation failed.")[:500]
-            self.feedback.append(f"File tool failed ({op}): {error}")
-            self.confirmed.append(f"file {op} (failed)")
-            timing.extra["file_tool"] = "failed"
+            if s.platform != "android" or "files" not in s.capabilities or s.local:
+                message = "File tools are available only in Primus Android with the Files capability."
+                self.feedback.append(message)
+                timing.extra["file_tool"] = "unavailable"
+                timing.extra["verdict"] = "deny"
+                return
+            op = cmd.args["op"]
+            mutating = op in {"create", "mkdir", "rename", "delete", "move", "copy"}
+            if mutating and s.mode == "dry-run":
+                self.feedback.append(
+                    f"File operation {op} was not run because Primus is in Dry-run. Switch to Background or Drive to make file changes."
+                )
+                self.confirmed.append(f"file {op} (not run: dry-run)")
+                timing.extra["file_tool"] = "dry_run"
+                timing.extra["verdict"] = "deny"
+                return
+            if mutating:
+                confirm_id = "file_confirm_" + uuid.uuid4().hex
+                summary = f"Primus wants to {op} {cmd.args.get('path', '')}"
+                if op == "delete":
+                    summary += ". This may permanently delete the item; recovery is not guaranteed"
+                elif op in {"move", "copy"}:
+                    summary += f" into {cmd.args.get('destination', '')}"
+                elif op == "rename":
+                    summary += f" to {cmd.args.get('destination', '')}"
+                approved = await s.request(
+                    confirm_id,
+                    "confirm.request",
+                    60,
+                    confirm_id=confirm_id,
+                    cmd_id=getattr(s, "cmd_id", None) or "",
+                    summary=summary,
+                    countdown_s=60,
+                )
+                if approved is not True:
+                    self.feedback.append(f"File operation {op} was not approved; nothing changed.")
+                    self.confirmed.append(f"file {op} (not approved)")
+                    timing.extra["file_tool"] = "denied"
+                    timing.extra["verdict"] = "deny"
+                    return
+            request_id = "file_" + uuid.uuid4().hex
+            payload = {
+                "request_id": request_id,
+                "operation": op,
+                "path": cmd.args.get("path", ""),
+                "query": cmd.args.get("query", ""),
+                "content": cmd.args.get("content", ""),
+                "destination": cmd.args.get("destination", ""),
+            }
+            result = await s.request(request_id, "file.request", 45, **payload)
+            if not isinstance(result, dict):
+                message = "The Android file operation timed out. No success can be assumed."
+                self.feedback.append(message)
+                timing.extra["file_tool"] = "timeout"
+                timing.extra["verdict"] = "deny"
+                return
+            if result.get("ok") is True:
+                output = str(result.get("output") or "File operation completed.")[:12_000]
+                self.feedback.append(f"File tool result ({op}): {output}")
+                self.confirmed.append(f"file {op} (completed)")
+                timing.extra["file_tool"] = "success"
+                timing.extra["verdict"] = "allow"
+            else:
+                error = str(result.get("error") or "The Android file operation failed.")[:500]
+                self.feedback.append(f"File tool failed ({op}): {error}")
+                self.confirmed.append(f"file {op} (failed)")
+                timing.extra["file_tool"] = "failed"
+                timing.extra["verdict"] = "deny"
+        finally:
+            if timing.dispatched_t is None:
+                timing.dispatched_t = self.clock.now()
+                self._finish_timing(timing)
 
     def refuses_long_type(self, cmd, timing, assessment) -> bool:
         """A Windows Drive `type` line over WINDOWS_DRIVE_TYPE_CHARS is refused
