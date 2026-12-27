@@ -595,6 +595,9 @@ class SessionBrain(Brain):
         s = self.executor.s
         if assessment is not None:
             assessment.cancel()
+        if self.interrupted.is_set() or self.killswitch.stopped:
+            timing.extra["file_tool"] = "stopped"
+            return
         if s.platform != "android" or "files" not in s.capabilities or s.local:
             message = "File tools are available only in Primus Android with the Files capability."
             self.feedback.append(message)
