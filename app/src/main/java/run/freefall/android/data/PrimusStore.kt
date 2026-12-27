@@ -19,6 +19,14 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     null,
     1,
 ) {
+    data class TaskEvent(
+        val id: String,
+        val taskId: String,
+        val status: TaskStatus,
+        val summary: String?,
+        val createdAtEpochMs: Long,
+    )
+
     data class Memory(
         val id: String,
         val content: String,
@@ -63,6 +71,16 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
             )""".trimIndent(),
         )
         db.execSQL("CREATE INDEX tasks_updated ON tasks(updated_at DESC)")
+        db.execSQL(
+            """CREATE TABLE task_events (
+                id TEXT PRIMARY KEY NOT NULL,
+                task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                status TEXT NOT NULL,
+                summary TEXT,
+                created_at INTEGER NOT NULL
+            )""".trimIndent(),
+        )
+        db.execSQL("CREATE INDEX task_events_task_time ON task_events(task_id, created_at DESC)")
         db.execSQL(
             """CREATE TABLE memories (
                 id TEXT PRIMARY KEY NOT NULL,
@@ -177,18 +195,26 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
 
     @Synchronized
     fun saveTask(task: AssistantTask) {
-        writableDatabase.insertWithOnConflict(
-            "tasks",
+        val values = ContentValues().apply {
+            put("id", task.id)
+            put("goal", task.goal)
+            put("status", task.status.name)
+            put("created_at", task.createdAtEpochMs)
+            put("updated_at", task.updatedAtEpochMs)
+            put("result_summary", task.resultSummary)
+        }
+        val changed = writableDatabase.update("tasks", values, "id=?", arrayOf(task.id))
+        if (changed == 0) writableDatabase.insertOrThrow("tasks", null, values)
+        writableDatabase.insertOrThrow(
+            "task_events",
             null,
             ContentValues().apply {
-                put("id", task.id)
-                put("goal", task.goal)
+                put("id", UUID.randomUUID().toString())
+                put("task_id", task.id)
                 put("status", task.status.name)
-                put("created_at", task.createdAtEpochMs)
-                put("updated_at", task.updatedAtEpochMs)
-                put("result_summary", task.resultSummary)
+                put("summary", task.resultSummary)
+                put("created_at", task.updatedAtEpochMs)
             },
-            SQLiteDatabase.CONFLICT_REPLACE,
         )
     }
 
@@ -216,6 +242,23 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                 c.getLong(c.getColumnIndexOrThrow("created_at")),
                 c.getLong(c.getColumnIndexOrThrow("updated_at")),
                 c.getString(c.getColumnIndexOrThrow("result_summary")),
+            )
+        }
+        return out
+    }
+
+    @Synchronized
+    fun taskEvents(taskId: String): List<TaskEvent> {
+        val out = ArrayList<TaskEvent>()
+        readableDatabase.query(
+            "task_events", null, "task_id=?", arrayOf(taskId), null, null, "created_at DESC", "50",
+        ).use { c ->
+            while (c.moveToNext()) out += TaskEvent(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("task_id")),
+                TaskStatus.valueOf(c.getString(c.getColumnIndexOrThrow("status"))),
+                c.getString(c.getColumnIndexOrThrow("summary")),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
             )
         }
         return out
