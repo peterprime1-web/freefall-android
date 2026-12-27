@@ -9,6 +9,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
@@ -54,6 +55,7 @@ import run.freefall.android.core.SpeechGate
 import run.freefall.android.core.WireCommand
 import run.freefall.android.core.parseEndpoint
 import run.freefall.android.data.PrimusStore
+import run.freefall.android.files.AndroidFileManager
 import run.freefall.android.foundation.domain.AssistantMessage
 import run.freefall.android.foundation.domain.AssistantTask
 import run.freefall.android.foundation.domain.MessageRole
@@ -64,6 +66,8 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
@@ -110,6 +114,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private var generation = 0
 
     private var client: BrainClient? = null
+    private val fileRequestCancelled = ConcurrentHashMap<String, AtomicBoolean>()
     private var capture: ScreenCapture? = null
     private var overlay: OverlayController? = null
     private var recorder: VoiceRecorder? = null
@@ -423,6 +428,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         val useEmbedded = prefs.embeddedBrain && ep != null && ep.loopback
         val caps = ArrayList<String>()
         caps.add("ax.query")
+        if (useEmbedded) caps.add("files")
         if (attached) {
             caps.add("draw")
             caps.add("draw.visible")
@@ -573,6 +579,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             main.removeCallbacks(continuousWatchdog)
             synchronized(gate) { gate.reset(); utterance.clear() }
             generation++
+            fileRequestCancelled.values.forEach { it.set(true) }
             synchronized(queueLock) { queue.clear() }
             FreefallAccessibilityService.listener = null
             if (recorder?.active == true) recorder?.stop()
@@ -1469,6 +1476,58 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 if (continuous) main.post { continuousTurnDone() }
             }
         }
+    }
+
+    override fun onFileRequest(requestId: String, request: JSONObject) {
+        if (!requestId.startsWith("file_") || requestId.length > 80) return
+        val brain = client ?: return
+        val cancelled = AtomicBoolean(false)
+        fileRequestCancelled[requestId] = cancelled
+        worker.execute {
+            try {
+                val operation = request.optString("operation")
+                val treeValue = prefs.fileTreeUri
+                val result = runCatching {
+                    require(!cancelled.get()) { "File operation cancelled before execution." }
+                    require(treeValue.isNotBlank()) { "Choose a folder in Primus > Files before using file tools." }
+                    val tree = Uri.parse(treeValue)
+                    val grant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == tree }
+                        ?: error("The approved folder permission has expired. Choose the folder again in Primus > Files.")
+                    require(grant.isReadPermission) { "Primus no longer has read access to the approved folder." }
+                    if (operation in setOf("create", "mkdir", "rename", "delete", "move", "copy", "organize", "undo")) {
+                        require(grant.isWritePermission) { "Primus no longer has write access to the approved folder." }
+                    }
+                    AndroidFileManager.executeTool(
+                        context = this,
+                        resolver = contentResolver,
+                        treeUri = tree,
+                        operation = operation,
+                        path = request.optString("path", ""),
+                        query = request.optString("query", ""),
+                        content = request.optString("content", ""),
+                        destination = request.optString("destination", ""),
+                        shouldCancel = { cancelled.get() },
+                    )
+                }
+                result.onSuccess { output ->
+                    AgentBus.log("File tool completed: " + operation)
+                    brain.sendFileResult(requestId, true, output = output)
+                }.onFailure { failure ->
+                    AgentBus.log("File tool failed: " + operation + " (" + failure.javaClass.simpleName + ")")
+                    brain.sendFileResult(requestId, false, error = failure.message ?: "File operation failed.")
+                }
+            } finally {
+                fileRequestCancelled.remove(requestId)
+            }
+        }
+    }
+
+    override fun onFileCancel(requestId: String) {
+        fileRequestCancelled[requestId]?.set(true)
+    }
+
+    fun cancelPendingFileRequests() {
+        fileRequestCancelled.values.forEach { it.set(true) }
     }
 
     override fun onCommands(cmds: List<WireCommand>) {
