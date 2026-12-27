@@ -24,7 +24,7 @@ Repository adapters implement the Phase 1 conversation, message and task contrac
 - History can be searched by conversation title or message content. Conversations can be opened, renamed and deleted.
 - Task updates from the existing brain protocol are persisted with status, result summary and an event timeline. The Activity tab exposes recent tasks and their timelines.
 - Saved memories are opt-in: the user explicitly adds, edits or deletes each entry. No automatic extraction from private conversations is performed.
-- Relevant approved memories are selected by simple keyword overlap and appended as context to typed requests. Only the best eight matches are included.
+- Relevant approved memories are selected by simple keyword overlap and appended as context to typed requests sent to the configured assistant provider. Only the best eight matches are included; do not save secrets.
 
 ## Recovery and safety
 
