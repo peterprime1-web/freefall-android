@@ -82,11 +82,6 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
     for index, step in enumerate(routine.steps, 1):
         if _stopped(session, brain):
             return RunResult("stopped")
-        # Bind every step to the original app. Android captures the full display,
-        # so a foreground-app change must invalidate the shortcut immediately.
-        current_app = await brain.front_bundle()
-        if current_app and current_app != routine.target:
-            return None
         # Frames held by the app: the newest is from before the hold, so no
         # step resolves on it. Wait for a newer one, or stop and name the cause.
         why = await brain._wait_frames()
@@ -102,6 +97,12 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
             return RunResult("stopped")
         frame = brain.ring.newest()
         if not table or not frame or table.frame_seq != frame.seq or not table.fits(frame.width, frame.height):
+            return None
+        # Check after obtaining the fresh table, immediately before resolving
+        # the semantic target. Android captures the full display, so app
+        # switches must invalidate the shortcut rather than reuse same labels.
+        current_app = await brain.front_bundle()
+        if current_app and current_app != routine.target:
             return None
         cmd = step.resolve(table, routine.request)
         if cmd is None:
