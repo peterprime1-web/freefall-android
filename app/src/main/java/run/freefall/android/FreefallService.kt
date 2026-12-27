@@ -129,6 +129,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private var saySeq = 0
     @Volatile private var currentUtteranceId: String? = null
     @Volatile private var activeTaskId = ""
+    @Volatile private var conversationForCurrentTurn = ""
     @Volatile private var lastResultTaskId = ""
     @Volatile private var saidInTask = false
     @Volatile private var spokeErrorInTask = false
@@ -677,6 +678,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         }
         clearPause()
         stopped = false
+        conversationForCurrentTurn = prefs.activeConversationId
         val promptWords = Regex("[a-z0-9]{3,}").findAll(t.lowercase()).map { it.value }.toSet()
         val savedMemories = store.memories()
             .map { memory ->
@@ -813,6 +815,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         val rec = recorder ?: return
         if (rec.active) return
         stopped = false
+        conversationForCurrentTurn = prefs.activeConversationId
         dropPending("user-input", "bad_command: interrupted by the user")
         audioSeq.set(0)
         talkActive = true
@@ -868,6 +871,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             return
         }
         stopped = false
+        conversationForCurrentTurn = prefs.activeConversationId
         dropPending("user-input", "bad_command: interrupted by the user")
         synchronized(gate) { gate.reset(); utterance.clear() }
         continuousBusy = false
@@ -1332,7 +1336,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         overlay?.say(text)
         AgentBus.log("说：$text")
         saidInTask = true
-        val conversationId = prefs.activeConversationId
+        val conversationId = conversationForCurrentTurn.ifBlank { prefs.activeConversationId }
         if (conversationId.isNotBlank() && store.getConversation(conversationId) != null) {
             store.appendMessage(AssistantMessage(UUID.randomUUID().toString(), conversationId, MessageRole.ASSISTANT, text.trim(), System.currentTimeMillis()))
         }
