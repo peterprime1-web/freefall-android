@@ -1475,7 +1475,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     }
 
     override fun onFileRequest(requestId: String, request: JSONObject) {
-        if (requestId.isBlank() || requestId.length > 80) return
+        if (!requestId.startsWith("file_") || requestId.length > 80) return
         val brain = client ?: return
         worker.execute {
             val operation = request.optString("operation")
