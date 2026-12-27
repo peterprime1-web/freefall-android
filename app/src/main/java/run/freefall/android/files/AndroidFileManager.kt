@@ -119,7 +119,11 @@ object AndroidFileManager {
         query: String = "",
         content: String = "",
         destination: String = "",
+        shouldCancel: () -> Boolean = { false },
     ): String {
+        fun checkNotCancelled() {
+            require(!shouldCancel()) { "File operation cancelled before it could run." }
+        }
         val root = DocumentsContract.buildDocumentUriUsingTree(
             treeUri, DocumentsContract.getTreeDocumentId(treeUri),
         )
@@ -176,6 +180,7 @@ object AndroidFileManager {
         }
         return when (operation) {
             "list" -> {
+                checkNotCancelled()
                 val dir = directory(path)
                 val children = listChildren(resolver, treeUri, dir).filterNot { it.name.startsWith(".") }
                 val lines = children.take(50).map { entry ->
@@ -186,6 +191,7 @@ object AndroidFileManager {
                     .ifBlank { "This folder is empty." }.take(10_000)
             }
             "search" -> {
+                checkNotCancelled()
                 require(query.isNotBlank() && query.length <= 120) { "Enter a short file-name search." }
                 val matches = ArrayList<String>()
                 var visited = 0
@@ -207,6 +213,7 @@ object AndroidFileManager {
                     .ifBlank { "No matching file or folder names found." }.take(10_000)
             }
             "read" -> {
+                checkNotCancelled()
                 val (uri, _) = item(path)
                 val entry = findEntry(directory(path.substringBeforeLast("/", "")), path.substringAfterLast("/"))
                 require(!entry.isDirectory) { "A folder cannot be read as a file." }
@@ -214,37 +221,46 @@ object AndroidFileManager {
                 readText(resolver, uri, maxBytes = 64 * 1024).take(48 * 1024)
             }
             "create" -> {
+                checkNotCancelled()
                 require(content.toByteArray(Charsets.UTF_8).size <= 32 * 1024) { "File content is limited to 32 KB." }
                 val parts = segments(path)
                 val parent = directory(parts.dropLast(1).joinToString("/"))
                 require(listChildren(resolver, treeUri, parent).none { it.name == parts.last() }) {
                     "An item with that name already exists; Primus will not overwrite it."
                 }
+                checkNotCancelled()
                 createTextFile(resolver, parent, parts.last(), content, mimeFor(parts.last()))
                 "Created $path"
             }
             "mkdir" -> {
+                checkNotCancelled()
                 val parts = segments(path)
                 val parent = directory(parts.dropLast(1).joinToString("/"))
                 require(listChildren(resolver, treeUri, parent).none { it.name == parts.last() }) {
                     "An item with that name already exists."
                 }
+                checkNotCancelled()
                 createFolder(resolver, parent, parts.last())
                 "Created folder $path"
             }
             "rename" -> {
+                checkNotCancelled()
                 val (uri, _) = item(path)
                 val newName = validateName(destination)
                 require('/' !in destination && !destination.contains(92.toChar())) { "Rename accepts a name, not a path." }
+                checkNotCancelled()
                 rename(resolver, uri, newName)
                 "Renamed $path to $newName"
             }
             "delete" -> {
+                checkNotCancelled()
                 val (uri, _) = item(path)
+                checkNotCancelled()
                 require(delete(resolver, uri)) { "The storage provider refused to delete $path." }
                 "Deleted $path. The provider may have permanently removed it; recovery is not guaranteed."
             }
             "move", "copy" -> {
+                checkNotCancelled()
                 val (source, sourceParent) = item(path)
                 val target = directory(destination)
                 val entry = findEntry(sourceParent, path.substringAfterLast("/"))
@@ -254,6 +270,7 @@ object AndroidFileManager {
                 require(android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
                     "Move and copy require Android 7.0 or later."
                 }
+                checkNotCancelled()
                 val result = if (operation == "move") {
                     DocumentsContract.moveDocument(resolver, source, sourceParent, target)
                 } else {
