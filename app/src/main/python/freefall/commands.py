@@ -542,7 +542,7 @@ def _valid_file_path(value: str) -> bool:
     if value.startswith("/") or chr(92) in value or ":" in value:
         return False
     parts = value.split("/")
-    return all(part not in ("", ".", "..") and not part.startswith(".") and len(part) <= 180 and all(ord(ch) >= 32 for ch in part) for part in parts)
+    return all(part not in ("", ".", "..") and not part.startswith(".") and len(part) <= 180 and all(ch.isprintable() for ch in part) for part in parts)
 
 
 def parse_line(
@@ -634,7 +634,7 @@ def parse_line(
         else:
             args["path"] = parts[1]
         if op == "create":
-            args["content"] = parts[2]
+            args["content"] = parts[2].replace("\\n", "\n").replace("\\t", "\t")
             if len(args["content"].encode("utf-8")) > 32_768:
                 return bad("file content is limited to 32 KB per create")
         elif op in {"rename", "move", "copy"}:
