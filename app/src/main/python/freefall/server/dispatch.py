@@ -629,7 +629,7 @@ class SessionBrain(Brain):
                 timing.extra["verdict"] = "deny"
                 return
             op = cmd.args["op"]
-            mutating = op in {"create", "mkdir", "rename", "delete", "move", "copy"}
+            mutating = op in {"create", "mkdir", "rename", "delete", "move", "copy", "organize"}
             if mutating and s.mode == "dry-run":
                 self.feedback.append(
                     f"File operation {op} was not run because Primus is in Dry-run. Switch to Background or Drive to make file changes."
@@ -644,6 +644,9 @@ class SessionBrain(Brain):
                 if op == "delete":
                     summary += ". If this is a folder, its contents may also be removed. This may be permanent; recovery is not guaranteed"
                 elif op in {"move", "copy"}:
+                    summary += f" into {cmd.args.get('destination', '')}"
+                elif op == "organize":
+                    summary += " into folders grouped by file type"
                     summary += f" into {cmd.args.get('destination', '')}"
                 elif op == "rename":
                     summary += f" to {cmd.args.get('destination', '')}"
