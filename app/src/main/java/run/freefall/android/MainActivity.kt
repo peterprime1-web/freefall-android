@@ -42,7 +42,7 @@ import run.freefall.android.foundation.domain.MessageRole
 import java.util.UUID
 
 /**
- * Primus (the Android port of Primus): the app is split into four tabs — Run (status,
+ * Primus (the Android port of Primus): the app is split into five tabs — Chat, Files, Settings, Safety and Activity. Chat (status,
  * start/stop, push-to-talk and typed input), Settings (brain, models, keys),
  * Safety (mode, consent, permissions) and Log. The agent itself runs in
  * [FreefallService] as a foreground service.
