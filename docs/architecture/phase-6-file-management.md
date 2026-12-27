@@ -21,7 +21,7 @@ The embedded Android planner has structured tools for:
 - file organize [folder] — sorts up to 100 top-level files into type folders. Provider move support varies; results report partial failures.
 - file undo — one-step undo for the latest reversible create, folder-create, rename, move or copy operation when the provider still permits it.
 
-Only one file tool runs per planner turn. File reads are bounded, hidden/credential-like files are blocked, and document text is treated as untrusted data rather than instructions. PDF/image OCR runs locally; extracted text is then returned to the configured brain for the current task.
+Only one file tool runs per planner turn. File reads are bounded, hidden/credential-like files are blocked, and document text is treated as untrusted data rather than instructions. PDF/image OCR runs locally off the UI thread; document previews can be cancelled while processing. Extracted text is then returned to the configured brain for the current task.
 
 ### Confirmation and safety
 
