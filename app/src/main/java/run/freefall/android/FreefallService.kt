@@ -1494,7 +1494,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     val grant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == tree }
                         ?: error("The approved folder permission has expired. Choose the folder again in Primus > Files.")
                     require(grant.isReadPermission) { "Primus no longer has read access to the approved folder." }
-                    if (operation in setOf("create", "mkdir", "rename", "delete", "move", "copy")) {
+                    if (operation in setOf("create", "mkdir", "rename", "delete", "move", "copy", "organize")) {
                         require(grant.isWritePermission) { "Primus no longer has write access to the approved folder." }
                     }
                     AndroidFileManager.executeTool(
