@@ -289,14 +289,14 @@ class MainActivity : Activity(), AgentBus.Listener {
         return scroll
     }
 
-    // ------------------------------------------------------------ Run tab
+    // ------------------------------------------------------------ Chat tab
 
     private fun screenRun(): View = screen {
         // Chat-first layout inspired by the Primus Windows client.
         addView(card {
             addView(textView("Your assistant, ready when you are", 22f, TEXT, bold = true))
             addView(textView(
-                "Ask a question, describe a task, or talk to Primus. Your conversations stay on this device.",
+                "Ask a question, describe a task, or talk to Primus.",
                 13f, MUTED,
             ).apply { setPadding(0, d(5), 0, d(2)) })
         })
@@ -308,11 +308,6 @@ class MainActivity : Activity(), AgentBus.Listener {
             }
             statusText = textView("Offline", 16f, MUTED, bold = true)
             statusRow.addView(statusText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            val localStatus = textView("OFFLINE", 10f, MUTED, bold = true).apply {
-                background = rounded(Color.parseColor("#F1EFE9"), 18f, BORDER)
-                setPadding(d(10), d(5), d(10), d(5))
-            }
-            statusRow.addView(localStatus)
             addView(statusRow)
             infoText = textView("Start Primus to begin a conversation.", 12f, MUTED).apply {
                 setPadding(0, d(5), 0, d(10))
