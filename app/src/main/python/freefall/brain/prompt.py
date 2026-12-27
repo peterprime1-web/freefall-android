@@ -140,6 +140,8 @@ answer "text"                             (a written answer card: full detail, \
 - When the user asks a question instead of giving a task, write the answer in full with answer "...", then done.
 """
 
+_ANDROID_FILE_PROMPT = "Android file tools (only inside the folder the user explicitly selected in Primus > Files):\nfile list [\"relative/folder\"]                         (list up to 100 items; omit path for approved root)\nfile search \"name fragment\"                           (search file and folder names, not contents)\nfile read \"relative/path.txt\"                          (read a bounded text-like file; binary and secret-like files are blocked)\nfile create \"relative/new.txt\" \"contents\"              (create a new text file; never overwrites)\nfile mkdir \"relative/new-folder\"                       (create a folder)\nfile rename \"relative/old.txt\" \"new-name.txt\"          (rename in the same folder)\nfile delete \"relative/path\"                            (permanent deletion may occur)\nfile move \"relative/source\" \"relative/destination-folder\"\nfile copy \"relative/source\" \"relative/destination-folder\"\n- Paths are relative to the approved folder. Never use absolute paths, ../, hidden paths, or guess that a path exists: list/search first.\n- Search matches names only. Read only text-like files, at most 64 KB. Binary, secret-like and unsupported files are blocked.\n- Every create, folder creation, rename, delete, move and copy asks the user for confirmation. If declined or timed out, nothing is changed.\n- File changes are unavailable in Dry-run. Ask the user to switch to Background or Drive before creating, renaming, moving, copying or deleting.\n- Never delete, move or overwrite in bulk unless the user clearly requested those exact items. Create never overwrites an existing item.\n- Android storage providers may permanently delete; never promise a Recycle Bin or undo. Verify every result from the tool response before saying it succeeded."
+
 _PROMPTS = {
     "macos": _TEMPLATE.format(
         os_name="macOS", modifier="cmd", shortcuts=_MAC_SHORTCUTS, draw=DRAW_SECTION, draw_in_app=DRAW_IN_APP
@@ -320,6 +322,7 @@ def system_prompt(
     prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
     if platform == "android" and not guide:
         prompt += _ANDROID_NATIVE_PROMPT
+        prompt += _ANDROID_FILE_PROMPT
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
