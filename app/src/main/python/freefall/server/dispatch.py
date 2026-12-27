@@ -647,7 +647,6 @@ class SessionBrain(Brain):
                     summary += f" into {cmd.args.get('destination', '')}"
                 elif op == "organize":
                     summary += " into folders grouped by file type"
-                    summary += f" into {cmd.args.get('destination', '')}"
                 elif op == "rename":
                     summary += f" to {cmd.args.get('destination', '')}"
                 approved = await s.request(
