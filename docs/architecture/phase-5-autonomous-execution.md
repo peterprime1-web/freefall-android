@@ -12,6 +12,12 @@ This implementation builds on the existing Android screen-capture, OCR, accessib
 - The Activity task detail now shows progress/action checkpoints alongside the existing task status history.
 - Checkpoints live in the app-private SQLite database. Database version 2 adds the table through a non-destructive migration from version 1.
 
+### Screen-inspection disclosure
+
+- Before starting any screen-capture path (MediaProjection, AccessibilityService screenshot or Shizuku), Primus explains that frames are captured during the session and sent to the configured brain/model.
+- The disclosure explicitly says that screen inspection does not grant app-control permission. Computer interaction remains governed by the selected Safety mode and separate Drive consent.
+- The user can cancel before capture starts. The disclosure appears on each new session start.
+
 ### Explicit task cancellation
 
 - Activity includes a **Stop current task** control.
@@ -56,10 +62,10 @@ When testing is available, run:
 ```
 
 Device checks:
-1. Start a multi-step task and confirm planner notes appear in Activity.
-2. Confirm action checkpoints show verbs and outcomes but never typed content or command arguments.
-3. Stop a running task and verify queued actions stop while the Primus service remains running.
-4. Restart the app during a task and verify it becomes `NEEDS_REVIEW`, not replayed.
-5. Speak a request and verify the recognized user transcript is saved in the active conversation.
-6. Add an explicit memory, speak a related request, and confirm the relevant memory is included; unrelated memories should not be included.
-7. Verify Dry-run, Guide, Background, Drive consent, confirmations and sensitive-app blocking still behave as before.
+1. Start a session through each capture path and confirm the screen-inspection disclosure appears before capture; Cancel must leave capture stopped.\n2. Start a multi-step task and confirm planner notes appear in Activity.
+3. Confirm action checkpoints show verbs and outcomes but never typed content or command arguments.
+4. Stop a running task and verify queued actions stop while the Primus service remains running.
+5. Restart the app during a task and verify it becomes `NEEDS_REVIEW`, not replayed.
+6. Speak a request and verify the recognized user transcript is saved in the active conversation.
+7. Add an explicit memory, speak a related request, and confirm the relevant memory is included; unrelated memories should not be included.
+8. Verify Dry-run, Guide, Background, Drive consent, confirmations and sensitive-app blocking still behave as before.
