@@ -1444,7 +1444,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         logBuffer.append(line).append('\n')
         if (logBuffer.length > 9000) logBuffer.delete(0, logBuffer.length - 6500)
         logText.text = logBuffer
-        renderConversation()
-        renderTaskHistory()
+        if (line.contains("说：")) renderConversation()
+        if (line.contains("任务 ")) renderTaskHistory()
     }
 }
