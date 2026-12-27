@@ -126,8 +126,6 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                 updated_at INTEGER NOT NULL
             )""".trimIndent(),
         )
-    }
-
         db.execSQL(
             """CREATE TABLE reusable_skills (
                 id TEXT PRIMARY KEY NOT NULL,
@@ -140,6 +138,8 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                 UNIQUE(request, target)
             )""".trimIndent(),
         )
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL(
