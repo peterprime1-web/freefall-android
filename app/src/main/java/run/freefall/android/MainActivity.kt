@@ -72,9 +72,10 @@ class MainActivity : Activity(), AgentBus.Listener {
         private val OK_GREEN = Color.parseColor("#27865B")
         private val WARN = Color.parseColor("#B56B2A")
 
-        private val TAB_TITLES = listOf("Chat", "Settings", "Safety", "Activity")
+        private val TAB_TITLES = listOf("Chat", "Files", "Settings", "Safety", "Activity")
         private val TAB_SUBS = listOf(
             "Your assistant",
+            "Browse and manage approved files",
             "Configure Primus",
             "Control what Primus can do",
             "What Primus has been doing",
@@ -248,7 +249,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         root.addView(header)
 
         val content = FrameLayout(this)
-        screens = listOf(screenRun(), screenSettings(), screenSafety(), screenLog())
+        screens = listOf(screenRun(), screenFiles(), screenSettings(), screenSafety(), screenLog())
         for (s in screens) {
             content.addView(
                 s,
@@ -524,6 +525,64 @@ class MainActivity : Activity(), AgentBus.Listener {
                 "Push to talk: hold while speaking. Continuous: speak naturally and pause to send. Wake word: say “Hey Primus”.",
                 11f, MUTED,
             ).apply { setPadding(0, d(8), 0, 0) })
+        })
+    }
+
+    // ------------------------------------------------------------ Files tab
+
+    private fun screenFiles(): View = screen {
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(4), d(18), d(4), d(14))
+            addView(textView("Your files.", 26f, TEXT, bold = true))
+            addView(textView(
+                "Give Primus access to a folder you choose. It can manage items only inside that folder.",
+                14f, MUTED,
+            ).apply { setPadding(0, d(5), 0, 0) })
+        })
+        addView(card {
+            addView(textView("File workspace", 13f, TEXT, bold = true))
+            addView(textView(
+                if (prefs.fileTreeUri.isBlank()) "No folder has been approved yet." else "A folder grant is saved on this device. You can change or revoke it at any time.",
+                12f, MUTED,
+            ).apply { setPadding(0, d(5), 0, d(10)) })
+            addView(action("Open file workspace", ACCENT, Color.WHITE).apply {
+                setOnClickListener { showFileManager() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(48)))
+            addView(action("Choose a different folder", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+                setOnClickListener { pickFileFolder() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(44)).apply { topMargin = d(8) })
+            addView(action("Revoke folder access", Color.parseColor("#FCEDEA"), Color.parseColor("#A33E32"), Color.parseColor("#E8C9C3")).apply {
+                setOnClickListener {
+                    val saved = prefs.fileTreeUri
+                    if (saved.isBlank()) {
+                        toast("No folder access is saved")
+                    } else {
+                        runCatching {
+                            contentResolver.releasePersistableUriPermission(
+                                Uri.parse(saved),
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                            )
+                        }
+                        prefs.fileTreeUri = ""
+                        toast("Folder access revoked")
+                    }
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(44)).apply { topMargin = d(8) })
+        })
+        addView(card {
+            addView(textView("Available now", 13f, TEXT, bold = true))
+            addView(textView(
+                "Browse folders · Search names · Preview text files up to 512 KB · Open files in another app · Create text/Markdown/CSV/JSON/XML files · Create folders · Rename · Delete after confirmation.",
+                12f, MUTED,
+            ).apply { setPadding(0, d(6), 0, 0) })
+        })
+        addView(card {
+            addView(textView("Privacy and deletion", 13f, TEXT, bold = true))
+            addView(textView(
+                "Primus does not scan all storage. Access is limited to the folder you select. Deletion may be permanent because Android storage providers do not share a universal recycle-bin API; Primus warns before deleting and cannot guarantee recovery.",
+                12f, MUTED,
+            ).apply { setPadding(0, d(6), 0, 0) })
         })
     }
 
@@ -840,13 +899,6 @@ class MainActivity : Activity(), AgentBus.Listener {
             addView(action("Manage saved memories", ACCENT_SOFT, ACCENT, BORDER).apply {
                 setOnClickListener { showMemoryManager() }
             })
-            addView(action("Manage files and folders", ACCENT_SOFT, ACCENT, BORDER).apply {
-                setOnClickListener { showFileManager() }
-            })
-            addView(textView(
-                "Files stay in folders you explicitly choose. Primus can list, preview text, create, rename and delete items inside that approved folder.",
-                11f, MUTED,
-            ).apply { setPadding(0, d(7), 0, 0) })
         })
         addView(card {
             addView(textView("Activity", 12f, MUTED, bold = true).apply { setPadding(0, 0, 0, d(6)) })
