@@ -68,10 +68,18 @@ object AndroidFileManager {
         return bytes.toString(Charsets.UTF_8)
     }
 
-    fun createTextFile(resolver: ContentResolver, directoryUri: Uri, name: String, content: String, mimeType: String): Uri {
+    fun createTextFile(
+        resolver: ContentResolver,
+        directoryUri: Uri,
+        name: String,
+        content: String,
+        mimeType: String,
+        shouldCancel: () -> Boolean = { false },
+    ): Uri {
         val uri = DocumentsContract.createDocument(resolver, directoryUri, mimeType, validateName(name))
             ?: error("The storage provider could not create the file.")
         try {
+            require(!shouldCancel()) { "File creation cancelled before writing." }
             resolver.openOutputStream(uri, "wt")?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
                 ?: error("The new file could not be written.")
         } catch (error: Throwable) {
@@ -229,7 +237,7 @@ object AndroidFileManager {
                     "An item with that name already exists; Primus will not overwrite it."
                 }
                 checkNotCancelled()
-                createTextFile(resolver, parent, parts.last(), content, mimeFor(parts.last()))
+                createTextFile(resolver, parent, parts.last(), content, mimeFor(parts.last()), shouldCancel)
                 "Created $path"
             }
             "mkdir" -> {
