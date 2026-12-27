@@ -428,7 +428,10 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         val useEmbedded = prefs.embeddedBrain && ep != null && ep.loopback
         val caps = ArrayList<String>()
         caps.add("ax.query")
-        if (useEmbedded) caps.add("files")
+        if (useEmbedded) {
+            caps.add("files")
+            caps.add("routines")
+        }
         if (attached) {
             caps.add("draw")
             caps.add("draw.visible")
@@ -1338,6 +1341,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         AgentBus.log("会话已建立 session=$session（$info）")
         updateNotification("Connected")
         sendStateNow()
+        refreshRoutines()
         if (useShizukuCapture || useAccessibilityCapture) startShizukuCapture()
         if (prefs.wakeWord && !wakeEnabled && !continuous) {
             main.postDelayed({ if (running && !wakeEnabled && !continuous) startWakeWord() }, 800)
@@ -1391,6 +1395,23 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             store.appendMessage(AssistantMessage(UUID.randomUUID().toString(), conversationId, MessageRole.ASSISTANT, text.trim(), System.currentTimeMillis()))
         }
         speakOut(text, "回复")
+    }
+
+    override fun onRoutineCandidate(taskId: String, plan: JSONObject) {
+        val candidate = store.saveSkillCandidate(plan)
+        if (candidate != null) {
+            AgentBus.log("A reusable skill candidate is ready for review: ${candidate.name}")
+            main.post { if (MainActivity.foreground) AgentBus.log("Review it in Activity → Reusable skills. It is disabled until you enable it.") }
+        } else {
+            AgentBus.log("Primus returned a skill candidate that did not pass local validation; it was not saved.")
+        }
+    }
+
+    /** Push only user-enabled, locally stored skills to this authenticated session. */
+    fun refreshRoutines() {
+        val c = client ?: return
+        if (!running || c.closed || c.session == null || !prefs.embeddedBrain) return
+        c.sendRoutines(store.enabledSkillPayloads())
     }
 
     override fun onTask(taskId: String, state: String, title: String, notes: List<String>) {
