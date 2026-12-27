@@ -125,6 +125,19 @@ Confirmations (`confirm.request`) appear as a countdown overlay pill; timeout or
 - `sms` has no delivery receipt (1000-char limit); `brightness` writes value before manual mode; `timer`/`alarm` UI depends on the clock app; `open` aliases cover common system apps only.
 - Fixed issues worth knowing: 512-frame mapping ring avoids `no_frame_mapping`; planner told to use `open "App"` instead of launcher clicks; 5 no-change turns stop as `stuck`; IME-covered taps click the underlying control; desktop chip hidden by default with a 权限 toggle.
 
+## Primus persistence (Phase 4)
+
+The Android client now stores conversations, messages, task snapshots/events and explicitly approved memories in an app-private SQLite database (`primus.db`).
+
+- Chat supports new conversations, saved transcripts, searchable history, rename and delete.
+- Task updates are recorded as a timeline; tasks left queued/running when the process restarts are marked **Needs review** and are never automatically replayed.
+- Memories are added, edited and deleted by the user. Relevant entries are attached to typed requests using lightweight keyword matching.
+- Data remains local to this Android installation; Windows sync is reserved for Phase 5.
+- Voice-originated user transcripts are not persisted yet because the current audio protocol does not send a transcript event back to Android. Assistant `say` replies are saved.
+- Memory context is currently applied to typed requests only. Database content is protected by Android's app sandbox, not separately encrypted. Do not store secrets as memories.
+
+Architecture and verification checklist: [Phase 4 — Persistent memory and task management](docs/architecture/phase-4-memory-tasks.md).
+
 ## Layout
 
 ```

@@ -53,6 +53,12 @@ import run.freefall.android.core.Owner
 import run.freefall.android.core.SpeechGate
 import run.freefall.android.core.WireCommand
 import run.freefall.android.core.parseEndpoint
+import run.freefall.android.data.PrimusStore
+import run.freefall.android.foundation.domain.AssistantMessage
+import run.freefall.android.foundation.domain.AssistantTask
+import run.freefall.android.foundation.domain.MessageRole
+import run.freefall.android.foundation.domain.TaskStatus
+import java.util.UUID
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -91,6 +97,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     }
 
     private lateinit var prefs: Prefs
+    private lateinit var store: PrimusStore
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "freefall-exec").apply { isDaemon = true }
@@ -122,6 +129,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private var saySeq = 0
     @Volatile private var currentUtteranceId: String? = null
     @Volatile private var activeTaskId = ""
+    @Volatile private var conversationForCurrentTurn = ""
     @Volatile private var lastResultTaskId = ""
     @Volatile private var saidInTask = false
     @Volatile private var spokeErrorInTask = false
@@ -297,6 +305,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         AgentBus.init(this)
         PrivilegedShell.init(applicationContext)
         prefs = Prefs(this)
+        store = PrimusStore(this)
         tts = TextToSpeech(this) { status -> main.post { onTtsInit(status) } }
         runCatching { tts?.setOnUtteranceProgressListener(ttsListener) }
     }
@@ -669,7 +678,23 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         }
         clearPause()
         stopped = false
-        c.sendTextRequest(t)
+        conversationForCurrentTurn = prefs.activeConversationId
+        val promptWords = Regex("[a-z0-9]{3,}").findAll(t.lowercase()).map { it.value }.toSet()
+        val savedMemories = store.memories()
+            .map { memory ->
+                val words = Regex("[a-z0-9]{3,}").findAll(memory.content.lowercase()).map { it.value }.toSet()
+                memory.content to words.intersect(promptWords).size
+            }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+            .take(8)
+            .map { it.first }
+        val request = if (savedMemories.isEmpty()) t else buildString {
+            append(t)
+            append("\n\nRelevant user-approved memory (use only when relevant):")
+            savedMemories.forEach { append("\n- "); append(it) }
+        }
+        c.sendTextRequest(request)
     }
 
     private fun pauseAgentStateReset() {
@@ -790,6 +815,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         val rec = recorder ?: return
         if (rec.active) return
         stopped = false
+        conversationForCurrentTurn = prefs.activeConversationId
         dropPending("user-input", "bad_command: interrupted by the user")
         audioSeq.set(0)
         talkActive = true
@@ -845,6 +871,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             return
         }
         stopped = false
+        conversationForCurrentTurn = prefs.activeConversationId
         dropPending("user-input", "bad_command: interrupted by the user")
         synchronized(gate) { gate.reset(); utterance.clear() }
         continuousBusy = false
@@ -1309,12 +1336,39 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         overlay?.say(text)
         AgentBus.log("说：$text")
         saidInTask = true
+        val conversationId = conversationForCurrentTurn.ifBlank { prefs.activeConversationId }
+        if (conversationId.isNotBlank() && store.getConversation(conversationId) != null) {
+            store.appendMessage(AssistantMessage(UUID.randomUUID().toString(), conversationId, MessageRole.ASSISTANT, text.trim(), System.currentTimeMillis()))
+        }
         speakOut(text, "回复")
     }
 
     override fun onTask(taskId: String, state: String, title: String, notes: List<String>) {
         val note = notes.lastOrNull()?.takeIf { it.isNotBlank() }
         AgentBus.log("任务 ${taskId.ifEmpty { "-" }} [$state] $title${note?.let { " — ${it.take(160)}" } ?: ""}")
+        if (taskId.isNotBlank()) {
+            val now = System.currentTimeMillis()
+            val previous = store.getTask(taskId)
+            val status = when (state.lowercase()) {
+                "queued" -> TaskStatus.QUEUED
+                "active", "running" -> TaskStatus.RUNNING
+                "waiting", "waiting_for_approval", "approval" -> TaskStatus.WAITING_FOR_APPROVAL
+                "done", "succeeded", "success" -> TaskStatus.SUCCEEDED
+                "stopped", "cancelled", "canceled" -> TaskStatus.CANCELLED
+                "failed", "error" -> TaskStatus.FAILED
+                else -> previous?.status ?: TaskStatus.RUNNING
+            }
+            store.saveTask(
+                AssistantTask(
+                    id = taskId,
+                    goal = title.ifBlank { previous?.goal ?: "Primus task" },
+                    status = status,
+                    createdAtEpochMs = previous?.createdAtEpochMs ?: now,
+                    updatedAtEpochMs = now,
+                    resultSummary = note ?: previous?.resultSummary,
+                ),
+            )
+        }
         when (state) {
             "active", "queued" -> {
                 if (taskId.isNotEmpty() && taskId != activeTaskId) {
