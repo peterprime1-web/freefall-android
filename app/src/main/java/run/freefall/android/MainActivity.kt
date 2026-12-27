@@ -734,7 +734,9 @@ class MainActivity : Activity(), AgentBus.Listener {
                 addView(maxTurnsInput)
                 embeddedCheck = checkBox("Run the brain on this phone", prefs.embeddedBrain)
                 addView(embeddedCheck, fill())
-                learnSkillsCheck = checkBox("Learn reusable skills from successful tasks", prefs.learnSkills)
+                learnSkillsCheck = checkBox("Learn reusable skills from successful tasks", prefs.learnSkills).apply {
+                    setOnCheckedChangeListener { _, checked -> prefs.learnSkills = checked }
+                }
                 addView(learnSkillsCheck, fill())
                 addView(textView("When enabled, Primus may save a candidate after a task passes screen verification. Candidates stay disabled until you review and enable them. Applies when the next session starts.", 11f, MUTED))
                 addView(fieldLabel("Brain endpoint"))
