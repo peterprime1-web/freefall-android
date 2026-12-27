@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Primus</string>
-    <string name="accessibility_service_label">Primus 屏幕代理</string>
-    <string name="accessibility_service_description">Primus 通过无障碍服务读取当前应用界面并执行点击、输入、滚动等操作（与桌面版的辅助功能权限对应）。密码框内容永远不会被读取。音量下键连按两次可立即停止。</string>
+    <string name="accessibility_service_label">Primus screen helper</string>
+    <string name="accessibility_service_description">Primus uses Accessibility to read the current app and to tap, type and scroll for you. Password fields are never read. Press Volume Down twice to stop it immediately.</string>
 </resources>

@@ -362,7 +362,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         // Android 14 requires the mediaProjection FGS type to be live before
         // getMediaProjection(); do this first, before anything else can fail.
         createChannel()
-        val notif = buildNotification("正在连接…")
+        val notif = buildNotification("Connecting…")
         val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -483,7 +483,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             // that started it, proved by HMAC over a fresh nonce with this token.
             val ownerToken = Owner.randomHex()
             AgentBus.log("启动内置 brain（127.0.0.1:${ep.port}，provider=${prefs.provider}，decider=${prefs.decider}）…")
-            updateNotification("正在启动内置 brain…")
+            updateNotification("Starting Primus…")
             try {
                 EmbeddedBrain.ensureStarted(this)
             } catch (e: Throwable) {
@@ -506,7 +506,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                         if (!running || shuttingDown || client !== c) return@post
                         if (ok) {
                             AgentBus.log("内置 brain 已就绪，连接 $url（模式 ${mode.wire}，能力 ${caps.joinToString(",")}）")
-                            updateNotification("正在连接 $url")
+                            updateNotification("Connecting…")
                             c.connect(mode, consent, confirmations = attached && prefs.confirmations, ownerToken = ownerToken)
                         } else {
                             failAndStop("内置 brain 启动失败：${err ?: "未知错误"}")
@@ -519,7 +519,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 AgentBus.log("Brain 地址不是本机回环（127.0.0.1/localhost），跳过内置 brain，直接连接 $url")
             }
             AgentBus.log("连接 $url（模式 ${mode.wire}，能力 ${caps.joinToString(",")}）")
-            updateNotification("正在连接 $url")
+            updateNotification("Connecting…")
             c.connect(mode, consent, confirmations = attached && prefs.confirmations)
         }
     }
@@ -1335,7 +1335,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         }
         AgentBus.update { it.copy(running = true, session = session, info = info, error = null) }
         AgentBus.log("会话已建立 session=$session（$info）")
-        updateNotification("已连接 · $brain")
+        updateNotification("Connected")
         sendStateNow()
         if (useShizukuCapture || useAccessibilityCapture) startShizukuCapture()
         if (prefs.wakeWord && !wakeEnabled && !continuous) {
@@ -2038,14 +2038,14 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private fun createChannel() {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            val ch = NotificationChannel(CHANNEL, "Primus 代理", NotificationManager.IMPORTANCE_LOW)
-            ch.description = "屏幕/语音代理运行状态"
+            val ch = NotificationChannel(CHANNEL, "Primus status", NotificationManager.IMPORTANCE_LOW)
+            ch.description = "Shows that Primus is running"
             ch.setShowBadge(false)
             nm.createNotificationChannel(ch)
         }
         if (nm.getNotificationChannel(CHANNEL_RESULT) == null) {
-            val ch = NotificationChannel(CHANNEL_RESULT, "Primus 结果通知", NotificationManager.IMPORTANCE_DEFAULT)
-            ch.description = "后台任务完成/停止时的结果提示"
+            val ch = NotificationChannel(CHANNEL_RESULT, "Task results", NotificationManager.IMPORTANCE_DEFAULT)
+            ch.description = "Tells you when a task finishes or stops"
             ch.setSound(null, null)
             ch.setShowBadge(false)
             nm.createNotificationChannel(ch)
@@ -2063,7 +2063,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 )
                 val n = Notification.Builder(this, CHANNEL_RESULT)
                     .setSmallIcon(R.drawable.ic_stat)
-                    .setContentTitle(if (ok) "Primus · 已完成" else "Primus · 已停止")
+                    .setContentTitle(if (ok) "Primus · Done" else "Primus · Stopped")
                     .setContentText(text.take(160))
                     .setStyle(Notification.BigTextStyle().bigText(text.take(600)))
                     .setAutoCancel(true)
@@ -2106,11 +2106,11 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             .setOngoing(true)
             .setOnlyAlertOnce(true)
         if (paused) {
-            builder.addAction(Notification.Action.Builder(icon, "继续", servicePi(2, ACTION_RESUME)).build())
+            builder.addAction(Notification.Action.Builder(icon, "Resume", servicePi(2, ACTION_RESUME)).build())
         } else {
-            builder.addAction(Notification.Action.Builder(icon, "暂停", servicePi(1, ACTION_PAUSE)).build())
+            builder.addAction(Notification.Action.Builder(icon, "Pause", servicePi(1, ACTION_PAUSE)).build())
         }
-        builder.addAction(Notification.Action.Builder(icon, "停止", servicePi(3, ACTION_STOP)).build())
+        builder.addAction(Notification.Action.Builder(icon, "Stop", servicePi(3, ACTION_STOP)).build())
         return builder.build()
     }
 

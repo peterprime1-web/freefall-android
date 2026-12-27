@@ -145,6 +145,6 @@ class Prefs(context: Context) {
         const val DEFAULT_URL = "ws://127.0.0.1:8765/v1/session"
         const val DEFAULT_PROVIDER = "gemini:gemini-2.5-flash"
         const val DEFAULT_DECIDER = "local"
-        const val DEFAULT_STT = "openai:gpt-4o-mini-transcribe"
+        const val DEFAULT_STT = "gemini:gemini-2.5-flash"
     }
 }
