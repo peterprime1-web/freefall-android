@@ -602,6 +602,12 @@ class SessionBrain(Brain):
             return
         op = cmd.args["op"]
         mutating = op in {"create", "mkdir", "rename", "delete", "move", "copy"}
+        if mutating and s.mode == "dry-run":
+            self.feedback.append(
+                f"File operation {op} was not run because Primus is in Dry-run. Switch to Background or Drive to make file changes."
+            )
+            timing.extra["file_tool"] = "dry_run"
+            return
         if mutating:
             confirm_id = "file_confirm_" + uuid.uuid4().hex
             summary = f"Primus wants to {op} {cmd.args.get('path', '')}"
