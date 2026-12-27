@@ -999,7 +999,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         })
         addView(card {
             addView(sectionTitle("Reusable skills"))
-            addView(textView("Skills are saved only after a completed eligible workflow. New candidates are disabled until you review and enable them.", 12f, MUTED))
+            addView(textView("Skills are saved only after a completed eligible workflow. New candidates are disabled until you review and enable them. To use one, say “run [skill name]” in its target app.", 12f, MUTED))
             skillList = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
             addView(skillList)
             addView(action("Refresh skills", ACCENT_SOFT, ACCENT).apply {
