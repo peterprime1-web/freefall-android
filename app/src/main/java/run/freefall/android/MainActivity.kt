@@ -822,9 +822,10 @@ class MainActivity : Activity(), AgentBus.Listener {
 
     private fun screenLog(): View = screen {
         addView(card {
-            addView(textView("Task history", 13f, TEXT, bold = true))
+            addView(textView("Task history · tap a task for its timeline", 13f, TEXT, bold = true))
             taskHistoryText = textView("Tasks created by Primus will appear here.", 12f, MUTED).apply {
                 setPadding(0, d(8), 0, d(8))
+                setOnClickListener { showTaskHistory() }
             }
             addView(taskHistoryText)
             addView(action("Manage saved memories", ACCENT_SOFT, ACCENT, BORDER).apply {
@@ -1348,6 +1349,28 @@ class MainActivity : Activity(), AgentBus.Listener {
                     }.setNegativeButton("Cancel", null).show()
             }
             .setNegativeButton("Close", null).show()
+    }
+
+    private fun showTaskHistory() {
+        val tasks = store.tasks()
+        if (tasks.isEmpty()) { toast("No task history yet"); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Task history")
+            .setItems(tasks.map { it.goal }.toTypedArray()) { _, which ->
+                val task = tasks[which]
+                val events = store.taskEvents(task.id)
+                val details = events.joinToString("\\n\\n") {
+                    it.status.name.lowercase().replace('_', ' ') + " · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.createdAtEpochMs)) +
+                        (it.summary?.takeIf { s -> s.isNotBlank() }?.let { s -> "\\n" + s } ?: "")
+                }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle(task.goal)
+                    .setMessage(details.ifBlank { task.resultSummary ?: task.status.name })
+                    .setPositiveButton("Close", null)
+                    .show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun renderTaskHistory() {
