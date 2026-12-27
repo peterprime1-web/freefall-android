@@ -629,7 +629,7 @@ class SessionBrain(Brain):
                 timing.extra["verdict"] = "deny"
                 return
             op = cmd.args["op"]
-            mutating = op in {"create", "mkdir", "rename", "delete", "move", "copy", "organize"}
+            mutating = op in {"create", "mkdir", "rename", "delete", "move", "copy", "organize", "undo"}
             if mutating and s.mode == "dry-run":
                 self.feedback.append(
                     f"File operation {op} was not run because Primus is in Dry-run. Switch to Background or Drive to make file changes."
@@ -647,6 +647,8 @@ class SessionBrain(Brain):
                     summary += f" into {cmd.args.get('destination', '')}"
                 elif op == "organize":
                     summary += " into folders grouped by file type"
+                elif op == "undo":
+                    summary = "Primus wants to undo the most recent reversible file operation in the approved folder"
                 elif op == "rename":
                     summary += f" to {cmd.args.get('destination', '')}"
                 approved = await s.request(
