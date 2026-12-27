@@ -1144,19 +1144,39 @@ class MainActivity : Activity(), AgentBus.Listener {
         val shizukuCapture = !a11yCapture && PrivilegedShell.mode() == PrivilegedShell.Mode.SHIZUKU &&
             PrivilegedShell.waitForShizukuService(1500)
         if (a11yCapture || shizukuCapture) {
-            AgentBus.log(if (a11yCapture) "Using accessibility capture; separate screen-recording permission is not needed." else "Using Shizuku UI automation capture; separate screen-recording permission is not needed.")
-            val i = Intent(this, FreefallService::class.java)
-                .setAction(FreefallService.ACTION_START)
-                .putExtra(FreefallService.EXTRA_URL, prefs.brainUrl)
-                .putExtra(FreefallService.EXTRA_MODE, prefs.mode.wire)
-                .putExtra(FreefallService.EXTRA_CONSENT, prefs.driveConsent)
-                .putExtra(FreefallService.EXTRA_SPEAK, prefs.speakReplies)
-            startForegroundService(i)
+            showScreenCaptureDisclosure {
+                AgentBus.log(if (a11yCapture) "Using accessibility capture; separate screen-recording permission is not needed." else "Using Shizuku UI automation capture; separate screen-recording permission is not needed.")
+                startAgentWithoutProjection()
+            }
             return
         }
-        val mpm = getSystemService(MediaProjectionManager::class.java)
-        @Suppress("DEPRECATION")
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE)
+        showScreenCaptureDisclosure {
+            val mpm = getSystemService(MediaProjectionManager::class.java)
+            @Suppress("DEPRECATION")
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE)
+        }
+    }
+
+    private fun showScreenCaptureDisclosure(onContinue: () -> Unit) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Allow Primus to inspect your screen?")
+            .setMessage(
+                "While a Primus session is running, screen frames are captured so the assistant can understand the app and the task. Frames are sent to the brain/model configured in Settings; depending on that provider, screen content may leave this device. You can stop the session at any time.\n\n" +
+                    "Screen inspection does not grant permission to tap, type or control apps. Computer interaction is governed separately by the Safety mode and Drive consent. Sensitive apps on your blocklist remain excluded."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ -> onContinue() }
+            .show()
+    }
+
+    private fun startAgentWithoutProjection() {
+        val i = Intent(this, FreefallService::class.java)
+            .setAction(FreefallService.ACTION_START)
+            .putExtra(FreefallService.EXTRA_URL, prefs.brainUrl)
+            .putExtra(FreefallService.EXTRA_MODE, prefs.mode.wire)
+            .putExtra(FreefallService.EXTRA_CONSENT, prefs.driveConsent)
+            .putExtra(FreefallService.EXTRA_SPEAK, prefs.speakReplies)
+        startForegroundService(i)
     }
 
     @Deprecated("Activity result API not used to keep the project free of AndroidX")
