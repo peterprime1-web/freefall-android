@@ -53,6 +53,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         private const val REQ_SMS = 1004
         private const val REQ_EXPORT_LOG = 1005
         private const val REQ_SHIZUKU = 3001
+        @Volatile private var recoveryPerformed = false
 
         private val BG = Color.parseColor("#FAF9F6")
         private val CARD = Color.parseColor("#FFFFFF")
@@ -160,7 +161,10 @@ class MainActivity : Activity(), AgentBus.Listener {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         store = PrimusStore(this)
-        store.markInterruptedTasksForReview()
+        if (!recoveryPerformed) {
+            store.markInterruptedTasksForReview()
+            recoveryPerformed = true
+        }
         val savedConversation = store.getConversation(prefs.activeConversationId) ?: store.ensureConversation()
         currentConversationId = savedConversation.id
         prefs.activeConversationId = currentConversationId
@@ -170,6 +174,8 @@ class MainActivity : Activity(), AgentBus.Listener {
         if (Build.VERSION.SDK_INT >= 26) window.navigationBarColor = BG
         window.navigationBarColor = BG
         setContentView(buildUi())
+        renderConversation()
+        renderTaskHistory()
         showTab(savedInstanceState?.getInt("tab", 0) ?: 0)
     }
 
