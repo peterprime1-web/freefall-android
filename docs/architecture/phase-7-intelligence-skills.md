@@ -69,6 +69,7 @@ This phase builds on the existing Android task history/checkpoint store and the 
 
 ### 7.1 — Implemented in this branch
 - Android advertises the existing `routines` protocol only to its embedded brain, alongside accessibility-element support.
+- Skill learning is an explicit Settings opt-in (off by default). Without it, Primus does not record workflows.
 - A skill candidate is produced only from an eligible user-started task whose final screen-verification probability meets the configured completion threshold.
 - The app stores candidates in the private SQLite database (schema v3). Candidates are disabled by default.
 - Activity lets the user inspect the original goal, target app and semantic steps; rename, enable, disable and delete skills.
