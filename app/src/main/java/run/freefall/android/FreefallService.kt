@@ -1368,6 +1368,37 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     resultSummary = note ?: previous?.resultSummary,
                 ),
             )
+            notes.forEachIndexed { index, raw ->
+                val checkpoint = raw.trim()
+                if (checkpoint.isNotEmpty()) {
+                    store.recordTaskCheckpoint(
+                        taskId = taskId,
+                        sourceKey = "planner-note:${checkpoint.hashCode()}",
+                        kind = "planner",
+                        label = checkpoint,
+                        status = "reported",
+                    )
+                }
+            }
+            if (status == TaskStatus.SUCCEEDED) {
+                store.recordTaskCheckpoint(
+                    taskId = taskId,
+                    sourceKey = "outcome:completed",
+                    kind = "outcome",
+                    label = "Primus reported that the task finished.",
+                    status = "completed",
+                    detail = "The planner's completion report is recorded. Check the resulting app or content before relying on consequential changes.",
+                )
+            } else if (status == TaskStatus.FAILED || status == TaskStatus.CANCELLED || status == TaskStatus.NEEDS_REVIEW) {
+                store.recordTaskCheckpoint(
+                    taskId = taskId,
+                    sourceKey = "outcome:${status.name.lowercase()}",
+                    kind = "outcome",
+                    label = "Task ended: ${status.name.lowercase().replace('_', ' ')}",
+                    status = status.name.lowercase(),
+                    detail = note,
+                )
+            }
         }
         when (state) {
             "active", "queued" -> {
@@ -1519,6 +1550,26 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     if (result.ok) "ok ${result.observed?.toString()?.take(120).orEmpty()}" else "FAILED ${result.error.orEmpty()}",
             )
             c.sendResults(listOf(result))
+            // Keep a minimal execution audit for the active task. Never persist
+            // command arguments: a type command may contain private messages.
+            val taskId = activeTaskId
+            if (taskId.isNotBlank() && store.getTask(taskId) != null) {
+                val verb = next.line.trim().takeWhile { it.isLetterOrDigit() || it == '_' }
+                    .lowercase(Locale.US).ifBlank { "action" }
+                val safeDetail = if (result.ok) {
+                    result.observed?.optString("via")?.takeIf { it.isNotBlank() }?.let { "via $it" }
+                } else {
+                    result.error?.substringBefore(':')?.take(80)
+                }
+                store.recordTaskCheckpoint(
+                    taskId = taskId,
+                    sourceKey = "command:${next.cmdId}",
+                    kind = "action",
+                    label = verb,
+                    status = if (result.ok) "executed" else "failed",
+                    detail = safeDetail,
+                )
+            }
         }
     }
 
