@@ -418,11 +418,37 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
         val request = plan.optString("request").trim()
         val target = plan.optString("target").trim()
         val steps = plan.optJSONArray("steps") ?: return null
-        if (request.isBlank() || request.length > 512 || target.isBlank() || target.length > 256 ||
+        val planKeys = mutableSetOf<String>()
+        plan.keys().forEach { planKeys += it }
+        if (planKeys != setOf("request", "target", "steps") ||
+            request.isBlank() || request.length > 512 || target.isBlank() || target.length > 256 ||
             steps.length() !in 1..40 || plan.toString().length > 12_000) return null
+        val allowedRoles = setOf(
+            "AXButton", "AXCheckBox", "AXRadioButton", "AXMenuItem", "AXMenuButton",
+            "AXPopUpButton", "AXLink", "AXDisclosureTriangle", "AXTab", "AXTextField",
+            "AXTextArea", "AXSearchField", "AXComboBox", "AXCell", "AXRow",
+            "AXSlider", "AXIncrementor", "AXColorWell",
+        )
         for (i in 0 until steps.length()) {
             val step = steps.optJSONObject(i) ?: return null
-            if (step.optString("action") !in setOf("press", "focus", "type", "plan")) return null
+            val keys = mutableSetOf<String>()
+            step.keys().forEach { keys += it }
+            val action = step.optString("action")
+            if (action == "plan") {
+                if (keys != setOf("action")) return null
+            } else {
+                if (action !in setOf("press", "focus", "type") ||
+                    !keys.all { it in setOf("action", "role", "label", "word") } ||
+                    !keys.containsAll(setOf("action", "role", "label"))) return null
+                val role = step.optString("role")
+                val label = step.optString("label")
+                if (role !in allowedRoles || label.isBlank() || label.length > 200 ||
+                    label.any { it == '\\n' || it == '\\r' || it.isISOControl() }) return null
+                if (action == "type") {
+                    if (role != "AXSearchField" || !keys.contains("word") ||
+                        step.optInt("word", 0) !in 1..request.split(Regex("\\s+")).size) return null
+                } else if (keys.contains("word")) return null
+            }
             if (step.toString().length > 512) return null
         }
         val existing = readableDatabase.query(
