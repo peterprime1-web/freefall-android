@@ -47,6 +47,12 @@ Source in `app/src/main/python/freefall/` (LICENSE included), synced to upstream
 - conversation memory: Android keeps the last 12 turns / 1 hour (including the assistant's `say` replies);
 - loop guards: exact-repeat guard plus Android 5-turn no-screen-change → `stuck` (warning after 3 turns).
 
+## Phase 5 — autonomous execution
+
+The Android client now records durable planner progress and safe action-outcome checkpoints in the local task timeline, offers a dedicated **Stop current task** action without stopping the foreground service, saves recognized voice transcripts into the active conversation, and supplies only lexically relevant user-approved memories to voice tasks. Command audit entries store action verbs and outcomes, never command arguments or typed content. The existing AccessibilityService/OCR/Shizuku engine, separate screen/control permissions and safety modes remain the execution foundation.
+
+See [Phase 5 architecture notes](docs/architecture/phase-5-autonomous-execution.md) for behaviour, boundaries and deferred device checks. File/document management remains Phase 6. Tests, build, APK generation and device verification are deferred until the user can test.
+
 ## Run
 
 Four bottom tabs: **运行** (setup check card, status, one state-machine primary button Start/Pause/Resume + Stop service, PTT, continuous conversation, wake word default on, typed input), **设置** (brain URL, embedded brain, provider/decider/stt, API keys/env), **权限** (safety mode, Drive consent, confirmations, voice playback, desktop chip toggle, permission/keep-alive list, Quick Settings tile, sensitive-app blocklist, Root/Shizuku), **日志** (live log, also `files/freefall.log`).
