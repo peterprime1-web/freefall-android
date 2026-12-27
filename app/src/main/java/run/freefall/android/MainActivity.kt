@@ -718,10 +718,10 @@ class MainActivity : Activity(), AgentBus.Listener {
                                 if (mode == PrivilegedShell.Mode.SHIZUKU) {
                                     PrivilegedShell.init(applicationContext)
                                     val ok = PrivilegedShell.waitForShizukuService(2500)
-                                    AgentBus.log("高级输入：Shizuku · UserService=${if (ok) "已连接" else "Not connected"}")
+                                    AgentBus.log("Advanced input: Shizuku · UserService=${if (ok) "Connected" else "Not connected"}")
                                 } else {
                                     val idOut = PrivilegedShell.exec("id")?.trim()?.take(120)
-                                    AgentBus.log("高级输入：Root · exec(id)=${idOut ?: "失败"}")
+                                    AgentBus.log("Advanced input: Root · exec(id)=${idOut ?: "failed"}")
                                 }
                                 toast(st)
                             }
@@ -899,7 +899,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             setupHint.text = "✓ Required permissions and background operation are ready"
             setupHint.setTextColor(OK_GREEN)
         } else {
-            setupHint.text = "待完成/可选 ${missing.size} 项：${missing.joinToString("、")}"
+            setupHint.text = "${missing.size} items to review: ${missing.joinToString(", ")}"
             setupHint.setTextColor(WARN)
         }
     }
@@ -1047,7 +1047,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             AgentBus.log("Accessibility is not enabled. Tap, text-entry and scroll commands will be rejected.")
         }
         if (mode == Mode.DRIVE && !Settings.canDrawOverlays(this)) {
-            AgentBus.log("提示：Display over other appsNot granted，将不Send确认请求（风险操作会按拒绝处理），也不显示绘图")
+            AgentBus.log("Overlay permission is missing. Confirmation prompts and annotations will not be displayed; risky actions will be rejected.")
         }
         val a11yCapture = FreefallAccessibilityService.isReady()
         val shizukuCapture = !a11yCapture && PrivilegedShell.mode() == PrivilegedShell.Mode.SHIZUKU &&
