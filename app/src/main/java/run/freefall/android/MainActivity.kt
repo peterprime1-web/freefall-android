@@ -654,7 +654,11 @@ class MainActivity : Activity(), AgentBus.Listener {
 
         addView(card {
             addView(sectionTitle("AI service"))
-            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            val rows = modelChoices.chunked(3).map { group ->
+                val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                addView(row, fill(0))
+                row to group
+            }
             for (choice in modelChoices) {
                 val chip = action(choice.name, CHIP, TEXT, BORDER).apply {
                     setOnClickListener {
@@ -671,12 +675,18 @@ class MainActivity : Activity(), AgentBus.Listener {
                     }
                 }
                 chips[choice.prefix] = chip
-                row.addView(chip, beside(if (row.childCount == 0) 0 else 8))
             }
-            addView(HorizontalScrollView(this@MainActivity).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(row)
-            })
+            rows.forEach { (row, group) ->
+                // Equal thirds, padding the last row so button widths match.
+                for (i in 0 until 3) {
+                    val cell = group.getOrNull(i)?.let { chips[it.prefix] } ?: View(this@MainActivity)
+                    if (cell is TextView) cell.setPadding(d(4), d(10), d(4), d(10))
+                    row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = if (i == 0) 0 else d(8)
+                        bottomMargin = d(8)
+                    })
+                }
+            }
             for (choice in modelChoices) {
                 val block = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1459,29 +1469,29 @@ class MainActivity : Activity(), AgentBus.Listener {
         } else ""
         voiceKeyHint.visibility = if (voiceKeyHint.text.isEmpty()) View.GONE else View.VISIBLE
 
-        val steps = ArrayList<Triple<String, String, () -> Unit>>()
-        if (needsApiKey()) steps += Triple("Add an AI key", "Primus needs one to think.") { showTab(2) }
-        if (!micGranted()) steps += Triple("Allow the microphone", "So you can talk to Primus.") {
+        val steps = ArrayList<Pair<String, () -> Unit>>()
+        if (needsApiKey()) steps += Pair("Add an AI key") { showTab(2) }
+        if (!micGranted()) steps += Pair("Allow the microphone") {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
         }
         if (!(FreefallAccessibilityService.isReady() || accessibilityEnabled())) {
-            steps += Triple("Turn on Accessibility", "So Primus can read the screen and help.") { showTab(3) }
+            steps += Pair("Turn on Accessibility") { showTab(3) }
         }
         setupCard.removeAllViews()
         setupCard.visibility = if (steps.isEmpty()) View.GONE else View.VISIBLE
         if (steps.isEmpty()) return
         setupCard.addView(sectionTitle("Finish setting up (${steps.size} left)"))
-        steps.forEach { (title, detail, fix) ->
+        steps.forEach { (title, fix) ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, d(6), 0, d(6))
+                setPadding(0, d(2), 0, d(2))
             }
-            val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            text.addView(textView(title, 14f, TEXT, bold = true))
-            text.addView(textView(detail, 13f, MUTED))
-            row.addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(action("Fix", ACCENT, Color.WHITE).apply { setOnClickListener { fix() } }, beside())
+            row.addView(textView(title, 14f, TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(action("Fix", ACCENT_SOFT, ACCENT).apply {
+                contentDescription = "Fix: $title"
+                setOnClickListener { fix() }
+            }, beside())
             setupCard.addView(row)
         }
     }
@@ -1815,23 +1825,28 @@ class MainActivity : Activity(), AgentBus.Listener {
     }
 
     private fun renderEmptyChat() {
-        chatList.addView(textView("What can I help with?", 24f, TEXT, bold = true).apply { setPadding(d(4), d(20), 0, d(4)) })
+        chatList.addView(textView("What can I help with?", 24f, TEXT, bold = true).apply { setPadding(d(4), d(8), 0, d(4)) })
         chatList.addView(textView("Type below, hold the mic, or try one of these.", 14f, MUTED).apply { setPadding(d(4), 0, 0, d(8)) })
         listOf(
             "Set a timer" to "Set a timer for 25 minutes.",
-            "Explain something simply" to "Explain this topic to me in simple terms: ",
-            "What's on my screen?" to "Look at my current screen and explain what is happening.",
+            "Explain a topic" to "Explain this topic to me in simple terms: ",
+            "Read my screen" to "Look at my current screen and explain what is happening.",
             "Plan my day" to "Help me organise my day.",
-        ).forEach { (label, prompt) ->
-            chatList.addView(action("$label  ›", CARD, TEXT, CARD_STROKE).apply {
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setOnClickListener {
-                    input.setText(prompt)
-                    input.setSelection(input.text.length)
-                    input.requestFocus()
-                    getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(input, 0)
-                }
-            }, fill())
+        ).chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { i, (label, prompt) ->
+                row.addView(action(label, CARD, TEXT, CARD_STROKE).apply {
+                    setOnClickListener {
+                        input.setText(prompt)
+                        input.setSelection(input.text.length)
+                        input.requestFocus()
+                        getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(input, 0)
+                    }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = if (i == 0) 0 else d(8)
+                })
+            }
+            chatList.addView(row, fill())
         }
     }
 
