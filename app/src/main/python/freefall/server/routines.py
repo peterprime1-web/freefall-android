@@ -40,6 +40,20 @@ def catalog(data: dict) -> dict[str, Routine]:
     return result
 
 
+_STOP_WORDS = {
+    "a", "an", "and", "do", "for", "in", "it", "me", "my", "of", "on",
+    "please", "the", "to", "with",
+}
+
+
+def _intent_words(text: str) -> set[str]:
+    return {
+        word.strip(".,!?;:()[]{}'\\\"")
+        for word in _key(text).split()
+        if word.strip(".,!?;:()[]{}'\\\"") and word.strip(".,!?;:()[]{}'\\\"") not in _STOP_WORDS
+    }
+
+
 def match(routines: dict[str, Routine], text: str, *, exact: bool = False) -> Routine | None:
     verb, _, name = _key(text).partition(" ")
     if verb != "run":
@@ -47,7 +61,30 @@ def match(routines: dict[str, Routine], text: str, *, exact: bool = False) -> Ro
     # Speech transcription often adds a final period. Prefer the exact name.
     if exact or name in routines:
         return routines.get(name)
-    return routines.get(name.removesuffix("."))
+    exact_match = routines.get(name.removesuffix("."))
+    if exact_match is not None:
+        return exact_match
+
+    # Bounded lexical intent match over the user-approved skill name and goal.
+    # Explicit "run" is still required; ties and weak matches fall back to planning.
+    query = _intent_words(name)
+    if not query:
+        return None
+    ranked: list[tuple[float, Routine]] = []
+    for key, routine in routines.items():
+        target = _intent_words(key) | _intent_words(routine.request)
+        if not target:
+            continue
+        overlap = len(query & target) / len(query)
+        jaccard = len(query & target) / len(query | target)
+        score = 0.8 * overlap + 0.2 * jaccard
+        ranked.append((score, routine))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    if not ranked or ranked[0][0] < 0.72:
+        return None
+    if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 0.15:
+        return None
+    return ranked[0][1]
 
 
 async def replay(brain, routine: Routine) -> RunResult | None:
