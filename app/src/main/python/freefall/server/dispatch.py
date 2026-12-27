@@ -1,5 +1,6 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
+import asyncio
 import base64
 import math
 import os
@@ -670,7 +671,12 @@ class SessionBrain(Brain):
                 "content": cmd.args.get("content", ""),
                 "destination": cmd.args.get("destination", ""),
             }
-            result = await s.request(request_id, "file.request", 45, **payload)
+            try:
+                result = await s.request(request_id, "file.request", 45, **payload)
+            except asyncio.CancelledError:
+                with suppress(Exception):
+                    await s.emit("file.cancel", request_id=request_id)
+                raise
             if not isinstance(result, dict):
                 message = "The Android file operation timed out. No success can be assumed."
                 self.feedback.append(message)
