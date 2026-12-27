@@ -614,13 +614,13 @@ def parse_line(
         except ValueError:
             return bad("file command has invalid quoting")
         if not parts:
-            return bad("file needs list|search|read|create|mkdir|rename|delete|move|copy|duplicates|organize")
+            return bad("file needs list|search|read|create|mkdir|rename|delete|move|copy|duplicates|organize|undo")
         op = parts[0].lower()
         expected = {
             "list": (1, 2), "search": (2, 2), "read": (2, 2),
             "create": (3, 3), "mkdir": (2, 2), "rename": (3, 3),
             "delete": (2, 2), "move": (3, 3), "copy": (3, 3),
-            "duplicates": (1, 2), "organize": (1, 2),
+            "duplicates": (1, 2), "organize": (1, 2), "undo": (1, 1),
         }
         if op not in expected:
             return bad("unknown file operation")
@@ -632,7 +632,7 @@ def parse_line(
             args["path"] = parts[1] if len(parts) == 2 else ""
         elif op == "search":
             args["query"] = parts[1]
-        else:
+        elif op != "undo":
             args["path"] = parts[1]
         if op == "create":
             args["content"] = parts[2].replace("\\n", "\n").replace("\\t", "\t")
@@ -640,7 +640,7 @@ def parse_line(
                 return bad("file content is limited to 32 KB per create")
         elif op in {"rename", "move", "copy"}:
             args["destination"] = parts[2]
-        if op not in {"list", "search"}:
+        if op not in {"list", "search", "undo"}:
             path_value = args["path"]
             if not _valid_file_path(path_value):
                 return bad("file path must be relative to the approved folder and cannot contain . or .. segments")
