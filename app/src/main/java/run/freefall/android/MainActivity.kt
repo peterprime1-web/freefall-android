@@ -681,7 +681,9 @@ class MainActivity : Activity(), AgentBus.Listener {
                 for (i in 0 until 3) {
                     val cell = group.getOrNull(i)?.let { chips[it.prefix] } ?: View(this@MainActivity)
                     if (cell is TextView) cell.setPadding(d(4), d(10), d(4), d(10))
-                    row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    // A bare View with WRAP_CONTENT would stretch to the screen height.
+                    val height = if (cell is TextView) LinearLayout.LayoutParams.WRAP_CONTENT else 1
+                    row.addView(cell, LinearLayout.LayoutParams(0, height, 1f).apply {
                         marginStart = if (i == 0) 0 else d(8)
                         bottomMargin = d(8)
                     })
