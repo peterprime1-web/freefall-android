@@ -558,12 +558,11 @@ class MainActivity : Activity(), AgentBus.Listener {
                     if (saved.isBlank()) {
                         toast("No folder access is saved")
                     } else {
-                        runCatching {
-                            contentResolver.releasePersistableUriPermission(
-                                Uri.parse(saved),
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                            )
-                        }
+                        val savedUri = Uri.parse(saved)
+                        val savedGrant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == savedUri }
+                        val flags = (if (savedGrant?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                            (if (savedGrant?.isWritePermission == true) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+                        if (flags != 0) runCatching { contentResolver.releasePersistableUriPermission(savedUri, flags) }
                         prefs.fileTreeUri = ""
                         if (::fileAccessStatus.isInitialized) fileAccessStatus.text = "No folder has been approved yet."
                         toast("Folder access revoked")
@@ -1042,11 +1041,10 @@ class MainActivity : Activity(), AgentBus.Listener {
             .setNegativeButton("Close", null)
             .create()
         revoke.setOnClickListener {
-            runCatching {
-                contentResolver.releasePersistableUriPermission(
-                    tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-            }
+            val grant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == tree }
+            val flags = (if (grant?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                (if (grant?.isWritePermission == true) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+            if (flags != 0) runCatching { contentResolver.releasePersistableUriPermission(tree, flags) }
             prefs.fileTreeUri = ""
             if (::fileAccessStatus.isInitialized) fileAccessStatus.text = "No folder has been approved yet."
             dialog.dismiss()
@@ -1490,6 +1488,16 @@ class MainActivity : Activity(), AgentBus.Listener {
                         "The folder picker did not grant read access."
                     }
                     contentResolver.takePersistableUriPermission(tree, grantFlags)
+                    val previous = prefs.fileTreeUri
+                    if (previous.isNotBlank() && previous != tree.toString()) {
+                        val previousUri = Uri.parse(previous)
+                        val previousGrant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == previousUri }
+                        val previousFlags = (if (previousGrant?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                            (if (previousGrant?.isWritePermission == true) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+                        if (previousFlags != 0) runCatching {
+                            contentResolver.releasePersistableUriPermission(previousUri, previousFlags)
+                        }
+                    }
                     prefs.fileTreeUri = tree.toString()
                     if (::fileAccessStatus.isInitialized) fileAccessStatus.text =
                         "A folder grant is saved on this device. You can change or revoke it at any time."
