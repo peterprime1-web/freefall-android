@@ -36,6 +36,7 @@ import rikka.shizuku.Shizuku
 import run.freefall.android.core.Mode
 import run.freefall.android.data.PrimusStore
 import run.freefall.android.files.AndroidFileManager
+import run.freefall.android.files.AndroidDocumentProcessor
 import run.freefall.android.foundation.domain.AssistantMessage
 import run.freefall.android.foundation.domain.Conversation
 import run.freefall.android.foundation.domain.MessageRole
@@ -1145,6 +1146,12 @@ class MainActivity : Activity(), AgentBus.Listener {
                     "csv" -> "text/csv"
                     "json" -> "application/json"
                     "xml" -> "application/xml"
+                    "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                    "pdf" -> "application/pdf"
+                    "png" -> "image/png"
+                    "jpg", "jpeg" -> "image/jpeg"
                     else -> "text/plain"
                 }
                 runCatching { AndroidFileManager.createTextFile(this, contentResolver, directory, filename, content.text.toString(), mime) }
