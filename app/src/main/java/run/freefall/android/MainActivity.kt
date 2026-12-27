@@ -1032,6 +1032,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                 addView(logText, fill())
             }
         })
+        renderSkills()
         if (logBuffer.isEmpty()) logBuffer.append("Ready.\n")
         logText.text = logBuffer
     }
