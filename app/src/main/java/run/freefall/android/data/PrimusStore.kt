@@ -457,7 +457,16 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
             if (!cur.moveToFirst()) null else skillFrom(cur)
         }
         if (existing != null) return existing
-        val skill = Skill(UUID.randomUUID().toString(), request.take(80), request, target, plan.toString(), false, System.currentTimeMillis())
+        val usedNames = skills().map { it.name.lowercase() }.toMutableSet()
+        val baseName = request.take(64)
+        var name = baseName
+        if (name.lowercase() in usedNames) name = "$baseName · ${target.substringAfterLast('.').take(12)}"
+        var suffix = 2
+        while (!usedNames.add(name.lowercase())) {
+            name = "$baseName ($suffix)"
+            suffix += 1
+        }
+        val skill = Skill(UUID.randomUUID().toString(), name, request, target, plan.toString(), false, System.currentTimeMillis())
         writableDatabase.insertOrThrow(
             "reusable_skills", null,
             ContentValues().apply {
@@ -491,7 +500,7 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     @Synchronized
     fun updateSkillName(id: String, name: String) {
         val clean = name.trim().take(80)
-        if (clean.isBlank()) return
+        if (clean.isBlank() || skills().any { it.id != id && it.name.equals(clean, ignoreCase = true) }) return
         writableDatabase.update("reusable_skills", ContentValues().apply { put("name", clean) }, "id=?", arrayOf(id))
     }
 
@@ -506,10 +515,14 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
-    fun enabledSkillPayloads(): List<JSONObject> = skills().filter { it.enabled }.take(32).mapNotNull { skill ->
-        runCatching {
-            JSONObject().put("name", skill.name).put("plan", JSONObject(skill.planJson))
-        }.getOrNull()
+    fun enabledSkillPayloads(): List<JSONObject> {
+        val names = mutableSetOf<String>()
+        return skills().filter { it.enabled }.mapNotNull { skill ->
+            if (!names.add(skill.name.trim().lowercase())) return@mapNotNull null
+            runCatching {
+                JSONObject().put("name", skill.name).put("plan", JSONObject(skill.planJson))
+            }.getOrNull()
+        }.take(32)
     }
 
     @Synchronized
