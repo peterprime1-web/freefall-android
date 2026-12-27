@@ -1317,6 +1317,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         val labels = memories.map { it.content }.toTypedArray()
         android.app.AlertDialog.Builder(this)
             .setTitle("Saved memories · " + memories.size)
+            .setMessage("Only information you choose is saved. Matching memories may be sent to your configured assistant model with typed requests. Do not save passwords, API keys or other secrets.")
             .setItems(labels) { _, which ->
                 val memory = memories[which]
                 android.app.AlertDialog.Builder(this)
