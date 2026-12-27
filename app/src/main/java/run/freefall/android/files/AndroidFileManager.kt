@@ -180,7 +180,7 @@ object AndroidFileManager {
                 val children = listChildren(resolver, treeUri, dir).filterNot { it.name.startsWith(".") }
                 val lines = children.take(50).map { entry ->
                     (if (entry.isDirectory) "Folder: " else "File: ") + entry.name +
-                        (if (entry.size != null && !entry.isDirectory) " (" + android.text.format.Formatter.formatFileSize(android.app.Application(), entry.size) + ")" else "")
+                        (if (entry.size != null && !entry.isDirectory) " (" + entry.size + " bytes)" else "")
                 }
                 (lines.joinToString("\n") + if (children.size > 50) "\n[More items omitted; narrow the folder or search by name.]" else "")
                     .ifBlank { "This folder is empty." }.take(10_000)
