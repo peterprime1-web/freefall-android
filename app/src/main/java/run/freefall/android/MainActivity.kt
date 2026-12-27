@@ -574,7 +574,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         addView(card {
             addView(textView("Available now", 13f, TEXT, bold = true))
             addView(textView(
-                "Browse folders · Search names · Preview text files up to 512 KB · Open files in another app · Create text/Markdown/CSV/JSON/XML files · Create folders · Rename · Delete after confirmation.",
+                "Browse folders · Search names · Preview text files · Open files in another app · Create text files/folders · Rename · Move · Copy · Delete after confirmation. Chat can use the same approved folder through scoped file tools.",
                 12f, MUTED,
             ).apply { setPadding(0, d(6), 0, 0) })
         })
