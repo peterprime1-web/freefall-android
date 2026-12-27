@@ -53,6 +53,21 @@ The Android client now records durable planner progress and safe action-outcome 
 
 See [Phase 5 architecture notes](docs/architecture/phase-5-autonomous-execution.md) for behaviour, boundaries and deferred device checks. File/document management remains Phase 6. Tests, build, APK generation and device verification are deferred until the user can test.
 
+## Phase 6 — file management (initial slice)
+
+The first Phase 6 implementation adds a user-approved Android file workspace:
+
+- Choose a folder with Android's Storage Access Framework; Primus retains only that folder grant and can revoke it.
+- Browse nested folders, filter names in the current folder and inspect basic file metadata.
+- Preview UTF-8 text-like files up to 512 KiB; open other formats in an installed app.
+- Create text, Markdown, CSV, JSON and XML files; create folders; rename files and folders.
+- Delete files and folders only after an explicit confirmation. Folder deletion warns that contents may also be removed. Generic SAF deletion may be permanent; a recycle bin and recovery are provider-dependent and are not promised.
+- No broad storage permission or unrestricted filesystem access is requested.
+
+The file manager is currently user-driven; autonomous planner file tools, PDF/Office extraction, OCR, document generation, copy/move, duplicate detection, batch organisation and operation undo remain later Phase 6 work.
+
+See [Phase 6 architecture and safety notes](docs/architecture/phase-6-file-management.md). This implementation has not yet been built or device-tested.
+
 ## Run
 
 Four bottom tabs: **运行** (setup check card, status, one state-machine primary button Start/Pause/Resume + Stop service, PTT, continuous conversation, wake word default on, typed input), **设置** (brain URL, embedded brain, provider/decider/stt, API keys/env), **权限** (safety mode, Drive consent, confirmations, voice playback, desktop chip toggle, permission/keep-alive list, Quick Settings tile, sensitive-app blocklist, Root/Shizuku), **日志** (live log, also `files/freefall.log`).
