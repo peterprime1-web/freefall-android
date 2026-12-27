@@ -1525,6 +1525,10 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         fileRequestCancelled[requestId]?.set(true)
     }
 
+    fun cancelPendingFileRequests() {
+        fileRequestCancelled.values.forEach { it.set(true) }
+    }
+
     override fun onCommands(cmds: List<WireCommand>) {
         if (cmds.isEmpty()) return
         synchronized(queueLock) {
