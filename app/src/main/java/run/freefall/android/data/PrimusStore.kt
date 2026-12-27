@@ -86,18 +86,15 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
 
     @Synchronized
     fun saveConversation(conversation: Conversation) {
-        writableDatabase.insertWithOnConflict(
-            "conversations",
-            null,
-            ContentValues().apply {
-                put("id", conversation.id)
-                put("title", conversation.title)
-                put("created_at", conversation.createdAtEpochMs)
-                put("updated_at", conversation.updatedAtEpochMs)
-                put("archived", if (conversation.archived) 1 else 0)
-            },
-            SQLiteDatabase.CONFLICT_REPLACE,
-        )
+        val values = ContentValues().apply {
+            put("id", conversation.id)
+            put("title", conversation.title)
+            put("created_at", conversation.createdAtEpochMs)
+            put("updated_at", conversation.updatedAtEpochMs)
+            put("archived", if (conversation.archived) 1 else 0)
+        }
+        val changed = writableDatabase.update("conversations", values, "id=?", arrayOf(conversation.id))
+        if (changed == 0) writableDatabase.insertOrThrow("conversations", null, values)
     }
 
     @Synchronized
