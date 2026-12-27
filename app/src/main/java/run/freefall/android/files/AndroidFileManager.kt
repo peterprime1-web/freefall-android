@@ -108,7 +108,7 @@ object AndroidFileManager {
     private fun validateName(name: String): String {
         val value = name.trim()
         require(value.isNotEmpty() && value != "." && value != "..") { "Enter a valid name." }
-        require(value.none { it == '/' || it == '\\\\' || it.isISOControl() }) {
+        require(value.none { it == '/' || it.code == 92 || it.isISOControl() }) {
             "Names cannot contain path separators or control characters."
         }
         return value.take(180)
