@@ -4,6 +4,9 @@ import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import com.google.android.gms.tasks.Tasks
@@ -205,28 +208,43 @@ object AndroidDocumentProcessor {
     }
 
     private fun makePdf(content: String): ByteArray {
-        val safe = content.map { if (it.code in 32..126 || it == '\n') it else '?' }.joinToString("")
-        val lines = safe.lines().flatMap { it.chunked(88).ifEmpty { listOf("") } }.take(52)
-        val stream = buildString {
-            append("BT /F1 10 Tf 48 790 Td 13 TL\n")
-            lines.forEach { append("(").append(it.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")).append(") Tj T*\n") }
-            append("ET")
-        }.toByteArray(Charsets.ISO_8859_1)
-        val objects = listOf(
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-            "<< /Length " + stream.size + " >>\nstream\n" + String(stream, Charsets.ISO_8859_1) + "\nendstream",
-        )
+        val document = PdfDocument()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 12f
+        }
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 42f
+        val lineHeight = 17f
+        var pageNumber = 0
+        var page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, ++pageNumber).create())
+        var y = margin + lineHeight
+        fun newPage() {
+            document.finishPage(page)
+            page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, ++pageNumber).create())
+            y = margin + lineHeight
+        }
+        for (rawLine in content.lines()) {
+            var remaining = rawLine
+            if (remaining.isEmpty()) {
+                y += lineHeight
+            } else {
+                while (remaining.isNotEmpty()) {
+                    var count = remaining.length
+                    while (count > 1 && paint.measureText(remaining, 0, count) > pageWidth - margin * 2) count--
+                    if (y > pageHeight - margin) newPage()
+                    page.canvas.drawText(remaining.substring(0, count), margin, y, paint)
+                    remaining = remaining.substring(count)
+                    y += lineHeight
+                }
+            }
+            if (y > pageHeight - margin) newPage()
+        }
+        document.finishPage(page)
         val out = ByteArrayOutputStream()
-        out.write("%PDF-1.4\n".toByteArray())
-        val offsets = mutableListOf(0)
-        objects.forEachIndexed { i, body -> offsets += out.size(); out.write((i + 1).toString().plus(" 0 obj\n").plus(body).plus("\nendobj\n").toByteArray(Charsets.ISO_8859_1)) }
-        val xref = out.size()
-        out.write(("xref\n0 " + (objects.size + 1) + "\n0000000000 65535 f \n").toByteArray())
-        offsets.drop(1).forEach { out.write(String.format(Locale.US, "%010d 00000 n \n", it).toByteArray()) }
-        out.write(("trailer\n<< /Size " + (objects.size + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF").toByteArray())
+        document.writeTo(out)
+        document.close()
         return out.toByteArray()
     }
 }
