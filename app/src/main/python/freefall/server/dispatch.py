@@ -678,7 +678,9 @@ class SessionBrain(Brain):
                     await s.emit("file.cancel", request_id=request_id)
                 raise
             if not isinstance(result, dict):
-                message = "The Android file operation timed out. No success can be assumed."
+                with suppress(Exception):
+                    await s.emit("file.cancel", request_id=request_id)
+                message = "The Android file operation timed out. A best-effort cancellation was sent; no success can be assumed."
                 self.feedback.append(message)
                 timing.extra["file_tool"] = "timeout"
                 timing.extra["verdict"] = "deny"
