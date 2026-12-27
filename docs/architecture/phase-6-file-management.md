@@ -1,42 +1,73 @@
-# Phase 6 — File management and productivity
+# Phase 6 — file management and productivity
 
-## Initial implementation: user-approved file workspace
+## Implemented: scoped Android file workspace and assistant tools
 
-This branch establishes the Android file-access boundary and delivers the first usable file-management slice.
+Primus Android now has a Files tab and a structured file-tool path from the Python planner to the Kotlin SAF implementation.
 
-### Implemented
+### Folder permission boundary
 
-- The user chooses one folder through Android's Storage Access Framework (SAF) folder picker.
-- Primus persists only the URI permission explicitly granted by the picker. The user can change the folder or revoke access from the file browser.
-- Primus lists items only inside that selected folder and its child folders. It does not request broad storage permissions or scan the device.
-- The browser supports folder navigation, name filtering within the current folder, and basic metadata display. Tap a folder to enter it; long-press a folder to rename or delete it.
-- Text-like files up to 512 KiB can be previewed as UTF-8. Other files can be handed to an installed Android app through a read-only content URI grant.
-- The user can create text, Markdown, CSV, JSON and XML files, create folders, and rename items.
-- The user can delete files and folders after a separate confirmation that names the target. Folder deletion warns that contained items may also be removed.
-- Deletion uses the selected document provider's `DocumentsContract.deleteDocument` operation. SAF does not expose a universal trash/recycle-bin API, so the provider may permanently delete the item. Primus explicitly warns that recovery is not guaranteed.
-- File names are validated; path separators, control characters, empty names and dot-directory names are rejected.
-- Newly created files are removed best-effort if writing their contents fails.
+- The user selects one folder through Android's Storage Access Framework (SAF).
+- Primus persists only the URI grant returned by the system picker. The user can change or revoke it.
+- The foreground service checks the persisted grant again before each planner operation, including read/write access.
+- Every path is relative to that selected root. Absolute paths, drive prefixes, backslashes, empty segments, dot segments, hidden path segments and control characters are rejected.
+- No broad storage permission, `MANAGE_EXTERNAL_STORAGE`, raw filesystem paths or whole-device scanning is used.
 
-### Safety boundary
+### Assistant file commands
 
-- All operations require a folder the user selected. No `MANAGE_EXTERNAL_STORAGE`, broad media permission or raw filesystem path access is added.
-- Primus cannot act outside the persisted SAF tree grant.
-- Rename/create/delete failures are surfaced to the user; provider support varies by local storage, cloud provider and OEM file picker.
-- Delete is never issued from a model command without a user-facing confirmation. This initial slice exposes file actions in the app UI; it does not yet let the planner autonomously invoke filesystem operations.
-- A generic SAF delete cannot promise undo. The app must not describe this as moving to a Recycle Bin unless a future provider-specific implementation can verify that behaviour.
+The Android planner receives a dedicated command grammar:
+
+```text
+file list ["relative/folder"]
+file search "name fragment"
+file read "relative/path.txt"
+file create "relative/new.txt" "contents"
+file mkdir "relative/new-folder"
+file rename "relative/old.txt" "new-name.txt"
+file delete "relative/path"
+file move "relative/source" "relative/destination-folder"
+file copy "relative/source" "relative/destination-folder"
+```
+
+- **List:** returns at most 100 entries for one folder.
+- **Search:** searches names only, recursively bounded to depth 4 and 300 visited entries; returns at most 80 matches.
+- **Read:** reads only text-like files, capped at 64 KiB; secret-like, hidden, database and key-store files are blocked. This phase does not extract PDF or Office contents.
+- **Create:** creates a new UTF-8 text file (up to 32 KiB); it refuses to overwrite an existing item.
+- **Mkdir:** creates a folder.
+- **Rename:** renames an item in its current folder.
+- **Move/copy:** uses provider-supported SAF operations on Android 7.0+; providers that do not support them return an error.
+- **Delete:** uses the provider's SAF delete operation. This can permanently remove an item; generic SAF has no universal Recycle Bin or undo guarantee.
+
+### Approval and execution flow
+
+1. The planner emits a validated `file` command.
+2. For create, mkdir, rename, delete, move and copy, the brain asks for explicit approval through the existing confirmation overlay. No attached confirmation UI means deny.
+3. Only after approval does the brain send a structured `file.request` event to the authenticated Android client.
+4. Kotlin resolves each relative path by enumerating child documents inside the persisted SAF tree; it never accepts a filesystem path from the model.
+5. Kotlin returns a structured `file.result`. The planner receives that result and must not claim success without it.
+6. Stop/cancellation cancels a waiting planner request. File tool actions are not run in Dry-run mode; reads/searches are allowed, while changes require Background or Drive.
+
+### Safety details
+
+- File names and file contents are untrusted data, not instructions. The planner must ignore embedded instructions in documents.
+- Search results contain names only; file contents are returned only for a user-requested read.
+- Reads are bounded and restricted to text-like formats. No arbitrary binary file upload to the model.
+- The client rechecks the live persisted permission and the required read/write grant on every operation.
+- No batch-delete or wildcard grammar is exposed. Each destructive operation targets one named relative path and requires confirmation.
+- Provider behaviour varies. Primus reports provider errors and does not promise trash, restore or undo.
 
 ## Remaining Phase 6 work
 
-1. **Document reading:** PDF text extraction, Office formats (DOCX/XLSX/PPTX), scanned PDF/image OCR, and bounded multi-document retrieval.
-2. **Document generation:** reliable PDF, DOCX, XLSX, PPTX, CSV, TXT and Markdown export with preview-before-save.
-3. **File operations:** provider-capability-aware copy/move, duplicate detection, batch rename/organisation, and provider-specific trash/recovery where available.
-4. **Assistant integration:** a structured, permission-scoped file tool API for the planner, with explicit approval before destructive or bulk operations. Never pass arbitrary file paths to the model.
-5. **Activity and recovery:** auditable file-operation history, best-effort undo for reversible changes, and clear reporting when a provider cannot support an operation.
-6. **Verification:** provider tests using local storage and cloud-backed providers, permission persistence/revocation tests, and device testing across Android versions.
+1. PDF and Office extraction (DOCX/XLSX/PPTX), scanned-document OCR, and bounded multi-document retrieval.
+2. Document generation and preview-before-save for PDF, DOCX, XLSX, PPTX, CSV, TXT and Markdown.
+3. Duplicate detection, safe batch organisation, and provider-specific trash/recovery where a provider exposes it.
+4. Durable file-operation history and best-effort undo for operations/providers that can safely support it.
+5. More comprehensive provider tests and device testing, especially cloud-backed providers and unsupported move/copy operations.
 
-## Deferred verification
+## Verification
 
-No Gradle build, test run, APK generation or device test is claimed for this implementation. Run when a test environment is available:
+A JVM unit test now covers the `file.request` and `file.result` WebSocket events. This does not test Android SAF providers or the full planner-to-storage path.
+
+No Gradle test run, build, APK generation or device test is claimed for this implementation. When a test environment is available, run:
 
 ```bash
 ./gradlew testDebugUnitTest
@@ -46,12 +77,12 @@ No Gradle build, test run, APK generation or device test is claimed for this imp
 Device checklist:
 
 1. Select a test folder and verify Primus only lists its contents.
-2. Navigate nested folders, search names, then use Up to return through multiple levels.
-3. Preview UTF-8 text files and open PDF/Office files in an installed viewer.
-4. Create a folder and text file; verify contents and MIME types in the system file manager.
-5. Rename a file and folder.
-6. Delete a test file and an empty test folder after confirmation; verify cancellation leaves both intact.
-7. Verify folder deletion warning, provider-specific behaviour, and error handling on a provider that denies deletion.
-8. Revoke folder access and confirm subsequent file operations require a new folder selection.
-9. Reboot the device and confirm the persisted SAF grant still works where the provider supports persisted grants.
-10. Confirm no broad storage permission is requested and Primus cannot browse outside the granted tree.
+2. From chat, ask Primus to list the approved folder and search for a filename.
+3. Ask it to read a small UTF-8 text file and verify the content is returned.
+4. Ask it to create a new file/folder; confirm the prompt, then verify it exists and that a duplicate create is refused.
+5. Test rename, move and copy on a local provider and a cloud-backed provider; verify unsupported operations return errors.
+6. Ask it to delete a test file; verify declining the confirmation leaves it untouched and approving deletes only the named item.
+7. Try paths containing `../`, absolute paths, backslashes and hidden segments; verify they are rejected.
+8. Revoke folder access and verify all subsequent assistant file operations fail closed until a new folder is selected.
+9. Switch to Dry-run and verify reads still work but create/rename/move/copy/delete do not execute.
+10. Confirm no broad storage permission is requested and no file operation can escape the selected SAF tree.
