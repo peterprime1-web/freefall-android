@@ -116,7 +116,7 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var mimoInput: EditText
     private lateinit var extraEnvInput: EditText
     private lateinit var maxTurnsInput: EditText
-    private lateinit var confirmCheck: CheckBox
+    private var approvalStatusView: TextView? = null
     private lateinit var headerSub: TextView
     private lateinit var headerStatus: TextView
     private lateinit var screens: List<View>
@@ -222,7 +222,6 @@ class MainActivity : Activity(), AgentBus.Listener {
         prefs.mimoKey = mimoInput.text.toString()
         prefs.extraEnv = extraEnvInput.text.toString()
         prefs.maxTurns = (maxTurnsInput.text.toString().trim().toIntOrNull() ?: 0).coerceIn(0, 9999)
-        prefs.confirmations = confirmCheck.isChecked
     }
 
     // ------------------------------------------------------------ UI shell
@@ -683,6 +682,28 @@ class MainActivity : Activity(), AgentBus.Listener {
         })
     }
 
+    private val approvalTick = object : Runnable {
+        override fun run() {
+            renderTemporaryApproval()
+            approvalStatusView?.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun renderTemporaryApproval() {
+        val view = approvalStatusView ?: return
+        val remaining = TemporaryApproval.remainingMs()
+        view.text = if (remaining > 0L) {
+            val seconds = (remaining + 999L) / 1000L
+            val minutes = seconds / 60L
+            val rest = seconds % 60L
+            "Global approval active · %02d:%02d remaining".format(java.util.Locale.US, minutes, rest)
+        } else {
+            "Global approval inactive · individual confirmation required"
+        }
+        view.removeCallbacks(approvalTick)
+        if (remaining > 0L) view.postDelayed(approvalTick, 1000L)
+    }
+
     // ------------------------------------------------------------ Safety tab
 
     private fun screenSafety(): View = screen {
@@ -731,15 +752,43 @@ class MainActivity : Activity(), AgentBus.Listener {
             }
             addView(consentCheck)
 
-            confirmCheck = CheckBox(this@MainActivity).apply {
-                text = "Ask me to confirm before execution. Disabling this allows high-risk actions to run automatically."
-                setTextColor(TEXT)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                isChecked = prefs.confirmations
-                buttonTintList = android.content.res.ColorStateList.valueOf(ACCENT)
-                setOnCheckedChangeListener { _, checked -> prefs.confirmations = checked }
+            addView(textView("Temporary global approval", 13f, TEXT, bold = true).apply {
+                setPadding(0, d(12), 0, d(4))
+            })
+            addView(textView(
+                "Approve all assistant action requests for a limited period. This replaces repeated confirmation prompts while active; Android permissions and protected safety restrictions still apply. Approval is cleared when Primus stops or the app process restarts.",
+                12f, MUTED,
+            ).apply { setPadding(0, 0, 0, d(8)) })
+            approvalStatusView = textView("", 13f, TEXT, bold = true).apply {
+                setPadding(0, d(4), 0, d(8))
             }
-            addView(confirmCheck)
+            addView(approvalStatusView)
+            val approvalDurations = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            for (minutes in listOf(5, 10, 15, 30, 60)) {
+                approvalDurations.addView(action("${minutes}m", ACCENT_SOFT, ACCENT, BORDER).apply {
+                    setOnClickListener {
+                        TemporaryApproval.grant(minutes)
+                        renderTemporaryApproval()
+                        AgentBus.log("Global action approval granted for ${minutes} minutes")
+                    }
+                }, LinearLayout.LayoutParams(0, d(42), 1f).apply {
+                    marginEnd = d(4)
+                })
+            }
+            addView(approvalDurations)
+            addView(action("Revoke approval now", Color.parseColor("#FCE8E5"), WARN, BORDER).apply {
+                setOnClickListener {
+                    TemporaryApproval.revoke()
+                    renderTemporaryApproval()
+                    AgentBus.log("Global action approval revoked")
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(42)).apply {
+                topMargin = d(8)
+            })
+            renderTemporaryApproval()
 
             speakCheck = CheckBox(this@MainActivity).apply {
                 text = "Speak replies, action results and errors using Android text-to-speech"
