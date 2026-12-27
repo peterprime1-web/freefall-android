@@ -1058,7 +1058,7 @@ class MainActivity : Activity(), AgentBus.Listener {
     private fun showFileActions(entry: AndroidFileManager.Entry, tree: Uri, directory: Uri, ancestors: List<Uri>) {
         val actions = when {
             entry.isDirectory -> arrayOf("Rename", "Delete")
-            AndroidFileManager.isPreviewableText(entry) -> arrayOf("Preview", "Open with another app", "Rename", "Delete")
+            (AndroidFileManager.isPreviewableText(entry) || AndroidDocumentProcessor.canRead(entry.name, entry.mimeType)) -> arrayOf("Preview", "Open with another app", "Rename", "Delete")
             else -> arrayOf("Open with another app", "Rename", "Delete")
         }
         android.app.AlertDialog.Builder(this)
@@ -1067,7 +1067,10 @@ class MainActivity : Activity(), AgentBus.Listener {
                 val action = actions[selected]
                 when (action) {
                     "Preview" -> {
-                        val preview = runCatching { AndroidFileManager.readText(contentResolver, entry.uri) }
+                        val preview = runCatching {
+                            if (AndroidFileManager.isPreviewableText(entry)) AndroidFileManager.readText(contentResolver, entry.uri)
+                            else AndroidDocumentProcessor.read(contentResolver, entry.uri, entry.name, entry.mimeType)
+                        }
                         preview.onSuccess { content ->
                             val body = TextView(this).apply {
                                 text = content
@@ -1134,7 +1137,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         layout.addView(name)
         layout.addView(content)
         android.app.AlertDialog.Builder(this).setTitle("Create text file").setView(layout)
-            .setMessage("Creates a new file in the currently approved folder.")
+            .setMessage("Creates a new file in the currently approved folder. Supported exports: TXT, Markdown, CSV, JSON, XML, PDF, DOCX, XLSX and PPTX. Office exports are simple text/table-based documents.")
             .setPositiveButton("Create") { _, _ ->
                 val filename = name.text.toString().trim()
                 val mime = when (filename.substringAfterLast('.', "").lowercase()) {
@@ -1144,7 +1147,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                     "xml" -> "application/xml"
                     else -> "text/plain"
                 }
-                runCatching { AndroidFileManager.createTextFile(contentResolver, directory, filename, content.text.toString(), mime) }
+                runCatching { AndroidFileManager.createTextFile(this, contentResolver, directory, filename, content.text.toString(), mime) }
                     .onSuccess { toast("File created"); showFileDirectory(tree, directory, ancestors) }
                     .onFailure { toast(it.message ?: "Could not create file") }
             }.setNegativeButton("Cancel", null).show()
