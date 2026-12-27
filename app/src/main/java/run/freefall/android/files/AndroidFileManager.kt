@@ -245,8 +245,12 @@ object AndroidFileManager {
             "move", "copy" -> {
                 val (source, sourceParent) = item(path)
                 val target = directory(destination)
-                require(source != target && !isSameOrDescendant(resolver, treeUri, source, target)) {
+                val entry = findEntry(sourceParent, path.substringAfterLast("/"))
+                require(!entry.isDirectory || (destination != path && !destination.startsWith("$path/"))) {
                     "A folder cannot be moved or copied into itself or one of its descendants."
+                }
+                require(android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                    "Move and copy require Android 7.0 or later."
                 }
                 val result = if (operation == "move") {
                     DocumentsContract.moveDocument(resolver, source, sourceParent, target)
@@ -258,27 +262,6 @@ object AndroidFileManager {
             }
             else -> error("Unsupported file operation.")
         }
-    }
-
-    private fun isSameOrDescendant(
-        resolver: ContentResolver,
-        treeUri: Uri,
-        source: Uri,
-        target: Uri,
-    ): Boolean {
-        if (source == target) return true
-        var current = target
-        repeat(16) {
-            val parentId = runCatching { DocumentsContract.getDocumentId(current) }.getOrNull() ?: return false
-            val parent = runCatching {
-                DocumentsContract.buildDocumentUriUsingTree(treeUri, parentId)
-            }.getOrNull() ?: return false
-            if (parent == source) return true
-            val nextId = runCatching { DocumentsContract.getDocumentId(parent) }.getOrNull() ?: return false
-            if (nextId == parentId) return false
-            current = parent
-        }
-        return false
     }
 
     private fun validateName(name: String): String {
