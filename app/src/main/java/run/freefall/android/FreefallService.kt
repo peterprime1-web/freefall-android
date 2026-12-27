@@ -1443,13 +1443,28 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             notes.forEach { raw ->
                 val checkpoint = raw.trim()
                 if (checkpoint.isNotEmpty()) {
-                    store.recordTaskCheckpoint(
-                        taskId = taskId,
-                        sourceKey = "planner-note:${checkpoint.hashCode()}",
-                        kind = "planner",
-                        label = checkpoint,
-                        status = "reported",
-                    )
+                    val step = Regex(
+                        "^Step (\\d{1,2})/(\\d{1,2}): (.{1,120}) \\| expected: (.{1,120}) \\| status: (verified|blocked)$",
+                        RegexOption.IGNORE_CASE,
+                    ).matchEntire(checkpoint)
+                    if (step != null) {
+                        store.recordTaskCheckpoint(
+                            taskId = taskId,
+                            sourceKey = "plan-step:${checkpoint.hashCode()}",
+                            kind = "plan-step",
+                            label = "Step ${step.groupValues[1]}/${step.groupValues[2]}: ${step.groupValues[3]}",
+                            status = "reported",
+                            detail = "Expected: ${step.groupValues[4]}. Planner-reported status: ${step.groupValues[5].lowercase()}; this note is not an independent app-side verification.",
+                        )
+                    } else {
+                        store.recordTaskCheckpoint(
+                            taskId = taskId,
+                            sourceKey = "planner-note:${checkpoint.hashCode()}",
+                            kind = "planner",
+                            label = checkpoint,
+                            status = "reported",
+                        )
+                    }
                 }
             }
             if (status == TaskStatus.SUCCEEDED) {
