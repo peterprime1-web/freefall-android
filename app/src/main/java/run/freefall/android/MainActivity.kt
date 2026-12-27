@@ -63,10 +63,10 @@ class MainActivity : Activity(), AgentBus.Listener {
 
         private val TAB_TITLES = listOf("Chat", "Settings", "Safety", "Activity")
         private val TAB_SUBS = listOf(
-            "Chat · voice and assistant controls",
-            "Settings · brain, models and API keys",
-            "Safety · safety modes and permissions",
-            "Activity · live events",
+            "Your assistant",
+            "Configure Primus",
+            "Control what Primus can do",
+            "What Primus has been doing",
         )
     }
 
@@ -153,6 +153,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         AgentBus.init(this)
         PrivilegedShell.init(applicationContext)
         window.statusBarColor = BG
+        if (Build.VERSION.SDK_INT >= 26) window.navigationBarColor = BG
         window.navigationBarColor = BG
         setContentView(buildUi())
         showTab(savedInstanceState?.getInt("tab", 0) ?: 0)
@@ -292,29 +293,133 @@ class MainActivity : Activity(), AgentBus.Listener {
     // ------------------------------------------------------------ Chat tab
 
     private fun screenRun(): View = screen {
-        // Chat-first layout inspired by the Primus Windows client.
-        addView(card {
-            addView(textView("Your assistant, ready when you are", 22f, TEXT, bold = true))
+        // A calm, conversation-first home. Setup and service controls stay secondary.
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(d(4), d(18), d(4), d(16))
+            addView(textView("Good to see you.", 26f, TEXT, bold = true))
             addView(textView(
-                "Ask a question, describe a task, or talk to Primus.",
-                13f, MUTED,
-            ).apply { setPadding(0, d(5), 0, d(2)) })
+                "What would you like help with today?",
+                15f, MUTED,
+            ).apply { setPadding(0, d(5), 0, 0) })
         })
 
         addView(card {
-            val statusRow = LinearLayout(this@MainActivity).apply {
+            addView(textView("Start with a message", 13f, MUTED, bold = true))
+            input = EditText(this@MainActivity).apply {
+                hint = "Message Primus…"
+                setHintTextColor(MUTED)
+                setTextColor(TEXT)
+                textSize = 16f
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                minLines = 4
+                maxLines = 7
+                gravity = Gravity.TOP or Gravity.START
+                background = rounded(Color.parseColor("#FAF9F6"), 14f, BORDER)
+                setPadding(d(14), d(14), d(14), d(14))
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                setOnEditorActionListener { _, actionId, _ ->
+                    if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                        sendTyped()
+                        true
+                    } else false
+                }
+            }
+            addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = d(10)
+            })
+            val actions = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, d(10), 0, 0)
+            }
+            pttBtn = action("Hold to talk", ACCENT_SOFT, ACCENT, BORDER).apply {
+                setOnTouchListener { v, e ->
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            v.alpha = 0.7f
+                            val svc = FreefallService.instance
+                            if (svc != null && AgentBus.state.running) svc.startTalk() else toast("Start Primus first")
+                            true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            v.alpha = 1f
+                            v.performClick()
+                            FreefallService.instance?.takeIf { AgentBus.state.running }?.stopTalk()
+                            true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            v.alpha = 1f
+                            FreefallService.instance?.takeIf { AgentBus.state.running }?.stopTalk()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                setOnClickListener {}
+            }
+            actions.addView(pttBtn, LinearLayout.LayoutParams(0, d(48), 1f))
+            sendBtn = action("Send  ↑", ACCENT, Color.WHITE).apply {
+                setOnClickListener { sendTyped() }
+            }
+            actions.addView(sendBtn, LinearLayout.LayoutParams(0, d(48), 1f).apply {
+                marginStart = d(8)
+            })
+            addView(actions)
+            addView(textView(
+                "Hold the voice button to speak. Send a message with the arrow.",
+                11f, MUTED,
+            ).apply { setPadding(0, d(9), 0, 0) })
+        })
+
+        addView(textView("A few ways to get started", 14f, TEXT, bold = true).apply {
+            setPadding(d(4), d(12), d(4), d(8))
+        })
+        addView(card {
+            val suggestions = listOf(
+                "Help me organise my day" to "Help me organise my day.",
+                "Explain something to me" to "Explain this topic to me in simple terms: ",
+                "Understand what's on my screen" to "Look at my current screen and explain what is happening.",
+            )
+            suggestions.forEachIndexed { index, pair ->
+                val item = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(d(4), d(12), d(4), d(12))
+                    isClickable = true
+                    isFocusable = true
+                    background = rounded(Color.TRANSPARENT, 10f)
+                    addView(textView(pair.first, 14f, TEXT), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(textView("›", 22f, MUTED))
+                    setOnClickListener {
+                        input.setText(pair.second)
+                        input.setSelection(input.text.length)
+                        input.requestFocus()
+                    }
+                }
+                addView(item)
+                if (index != suggestions.lastIndex) addView(View(this@MainActivity).apply {
+                    setBackgroundColor(CARD_STROKE)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(1)))
+            }
+        })
+
+        addView(card {
+            val top = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            statusText = textView("Offline", 16f, MUTED, bold = true)
-            statusRow.addView(statusText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(statusRow)
-            infoText = textView("Start Primus to begin a conversation.", 12f, MUTED).apply {
+            top.addView(textView("Primus status", 13f, TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            statusText = textView("Offline", 12f, MUTED, bold = true)
+            top.addView(statusText)
+            addView(top)
+            infoText = textView("Start Primus when you're ready. Your safety settings stay in effect.", 12f, MUTED).apply {
                 setPadding(0, d(5), 0, d(10))
             }
             addView(infoText)
             val controls = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
             startBtn = action("Start Primus", ACCENT, Color.WHITE).apply {
                 setOnClickListener {
@@ -337,110 +442,41 @@ class MainActivity : Activity(), AgentBus.Listener {
                     }
                 }
             }
-            controls.addView(startBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            controls.addView(stopBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = d(8)
-            })
+            controls.addView(startBtn, LinearLayout.LayoutParams(0, d(46), 1f))
+            controls.addView(stopBtn, LinearLayout.LayoutParams(0, d(46), 1f).apply { marginStart = d(8) })
             addView(controls)
         })
 
         addView(card {
-            addView(textView("Message Primus", 13f, MUTED, bold = true))
-            input = EditText(this@MainActivity).apply {
-                hint = "Tell Primus what you need…"
-                setHintTextColor(MUTED)
-                setTextColor(TEXT)
-                textSize = 15f
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                minLines = 3
-                maxLines = 6
-                background = rounded(FIELD, 14f, BORDER)
-                setPadding(d(14), d(12), d(14), d(12))
-            }
-            addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = d(8)
-            })
-            val actions = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, d(10), 0, 0)
-            }
-            pttBtn = action("Hold to talk", ACCENT_SOFT, ACCENT, BORDER).apply {
-                setOnTouchListener { v, e ->
-                    when (e.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            v.alpha = 0.7f
-                            val svc = FreefallService.instance
-                            if (svc != null && AgentBus.state.running) svc.startTalk() else AgentBus.log("Start Primus first.")
-                            true
-                        }
-                        MotionEvent.ACTION_UP -> {
-                            v.alpha = 1f
-                            v.performClick()
-                            FreefallService.instance?.takeIf { AgentBus.state.running }?.stopTalk()
-                            true
-                        }
-                        MotionEvent.ACTION_CANCEL -> {
-                            v.alpha = 1f
-                            FreefallService.instance?.takeIf { AgentBus.state.running }?.stopTalk()
-                            true
-                        }
-                        else -> false
-                    }
-                }
-                setOnClickListener {}
-            }
-            actions.addView(pttBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            sendBtn = action("Send  ↑", ACCENT, Color.WHITE).apply {
-                setOnClickListener { sendTyped() }
-            }
-            actions.addView(sendBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = d(8)
-            })
-            addView(actions)
-            addView(textView("Screen understanding and computer actions remain subject to Android permissions and the selected safety mode.", 11f, MUTED).apply {
-                setPadding(0, d(8), 0, 0)
-            })
-        })
-
-        addView(card {
-            addView(textView("Voice controls", 13f, MUTED, bold = true))
-            continuousBtn = action("Continuous conversation: Off", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+            addView(textView("Hands-free options", 13f, TEXT, bold = true))
+            continuousBtn = action("Continuous conversation · Off", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
                 setOnClickListener {
                     val svc = FreefallService.instance
                     if (svc == null || !AgentBus.state.running) {
-                        AgentBus.log("Start Primus first.")
+                        toast("Start Primus first")
                         return@setOnClickListener
                     }
                     if (AgentBus.state.continuous) svc.stopContinuous() else svc.startContinuous()
                 }
             }
-            addView(continuousBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = d(8)
+            addView(continuousBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(46)).apply {
+                topMargin = d(8)
             })
-            wakeBtn = action("Wake word: Off · “Hey Primus”", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+            wakeBtn = action("Wake word · Off", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
                 setOnClickListener {
                     val svc = FreefallService.instance
                     if (svc == null || !AgentBus.state.running) {
-                        AgentBus.log("Start Primus first.")
+                        toast("Start Primus first")
                         return@setOnClickListener
                     }
                     if (AgentBus.state.wake) svc.stopWakeWord() else svc.startWakeWord()
                 }
             }
-            addView(wakeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(textView(
-                "Hold to talk for one request, or enable continuous conversation for hands-free use. Wake-word detection runs on-device after its model is downloaded.",
-                11f, MUTED,
-            ).apply { setPadding(0, d(8), 0, 0) })
-        })
-
-        addView(card {
-            addView(textView("Quick setup", 13f, MUTED, bold = true))
-            setupHint = textView("Checking permissions…", 12f, WARN).apply { setPadding(0, d(5), 0, d(8)) }
-            addView(setupHint)
-            addView(action("Review permissions", ACCENT_SOFT, ACCENT, BORDER).apply {
-                setOnClickListener { showTab(2) }
+            addView(wakeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(46)).apply {
+                topMargin = d(8)
+            })
+            addView(textView("You can turn these on whenever you need them.", 11f, MUTED).apply {
+                setPadding(0, d(8), 0, 0)
             })
         })
     }
@@ -1147,7 +1183,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             else -> "Pause"
         }
         startBtn.background = rounded(
-            if (state.running && !state.paused) Color.parseColor("#2A3245") else ACCENT,
+            if (state.running && !state.paused) Color.parseColor("#F1EFE9") else ACCENT,
             12f,
             if (state.running && !state.paused) BORDER else null,
         )
@@ -1157,14 +1193,14 @@ class MainActivity : Activity(), AgentBus.Listener {
         pttBtn.alpha = if (state.running) 1f else 0.55f
         continuousBtn.alpha = if (state.running) 1f else 0.55f
         continuousBtn.isEnabled = state.running
-        continuousBtn.text = if (state.continuous) "Continuous conversation: On · tap to turn off" else "Continuous conversation: Off · tap to turn on"
+        continuousBtn.text = if (state.continuous) "Continuous conversation · On" else "Continuous conversation · Off"
         continuousBtn.setTextColor(if (state.continuous) Color.WHITE else TEXT)
         continuousBtn.background = rounded(if (state.continuous) ACCENT_SOFT else Color.parseColor("#F1EFE9"), 12f, if (state.continuous) ACCENT else BORDER)
         wakeBtn.alpha = if (state.running) 1f else 0.55f
         wakeBtn.isEnabled = state.running
-        wakeBtn.text = if (state.wake) "Wake word: On · say “Hey Primus”" else "Wake word: Off · say “Hey Primus” to wake"
+        wakeBtn.text = if (state.wake) "Wake word · On" else "Wake word · Off"
         wakeBtn.setTextColor(if (state.wake) Color.WHITE else TEXT)
-        wakeBtn.background = rounded(if (state.wake) ACCENT_SOFT else Color.parseColor("#1B2436"), 12f, if (state.wake) ACCENT else BORDER)
+        wakeBtn.background = rounded(if (state.wake) ACCENT_SOFT else Color.parseColor("#F1EFE9"), 12f, if (state.wake) ACCENT else BORDER)
         input.isEnabled = state.running
         sendBtn.alpha = if (state.running) 1f else 0.45f
     }
