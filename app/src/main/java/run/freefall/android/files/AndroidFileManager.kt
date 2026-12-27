@@ -1,6 +1,7 @@
 package run.freefall.android.files
 
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -69,6 +70,7 @@ object AndroidFileManager {
     }
 
     fun createTextFile(
+        context: Context,
         resolver: ContentResolver,
         directoryUri: Uri,
         name: String,
@@ -80,8 +82,7 @@ object AndroidFileManager {
             ?: error("The storage provider could not create the file.")
         try {
             require(!shouldCancel()) { "File creation cancelled before writing." }
-            resolver.openOutputStream(uri, "wt")?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
-                ?: error("The new file could not be written.")
+            AndroidDocumentProcessor.write(context, uri, name, content)
         } catch (error: Throwable) {
             runCatching { DocumentsContract.deleteDocument(resolver, uri) }
             throw error
@@ -120,6 +121,7 @@ object AndroidFileManager {
      * Paths are slash-separated names relative to the approved root, never OS paths.
      */
     fun executeTool(
+        context: Context,
         resolver: ContentResolver,
         treeUri: Uri,
         operation: String,
@@ -175,7 +177,9 @@ object AndroidFileManager {
                 !lower.endsWith(".db") && !lower.endsWith(".sqlite") && !lower.endsWith(".sqlite3")) {
                 "This file type is blocked from assistant reading."
             }
-            require(isPreviewableText(entry)) { "Only text-like files can be read in this phase." }
+            require(isPreviewableText(entry) || AndroidDocumentProcessor.canRead(entry.name, entry.mimeType)) {
+                "This file format is not supported for assistant reading."
+            }
         }
         fun mimeFor(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
             "md" -> "text/markdown"
@@ -185,6 +189,12 @@ object AndroidFileManager {
             "html", "htm" -> "text/html"
             "css" -> "text/css"
             "js" -> "text/javascript"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            "pdf" -> "application/pdf"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
             else -> "text/plain"
         }
         return when (operation) {
@@ -227,7 +237,8 @@ object AndroidFileManager {
                 val entry = findEntry(directory(path.substringBeforeLast("/", "")), path.substringAfterLast("/"))
                 require(!entry.isDirectory) { "A folder cannot be read as a file." }
                 safeReadable(entry)
-                readText(resolver, uri, maxBytes = 64 * 1024).take(48 * 1024)
+                if (isPreviewableText(entry)) readText(resolver, uri, maxBytes = 64 * 1024).take(48 * 1024)
+                else AndroidDocumentProcessor.read(resolver, uri, entry.name, entry.mimeType).take(48 * 1024)
             }
             "create" -> {
                 checkNotCancelled()
@@ -238,7 +249,7 @@ object AndroidFileManager {
                     "An item with that name already exists; Primus will not overwrite it."
                 }
                 checkNotCancelled()
-                createTextFile(resolver, parent, parts.last(), content, mimeFor(parts.last()), shouldCancel)
+                createTextFile(context, resolver, parent, parts.last(), content, mimeFor(parts.last()), shouldCancel)
                 "Created $path"
             }
             "mkdir" -> {
