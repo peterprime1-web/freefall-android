@@ -82,11 +82,11 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
     for index, step in enumerate(routine.steps, 1):
         if _stopped(session, brain):
             return RunResult("stopped")
-        if getattr(brain.cfg, "platform", None) == "android":
-            # Android sessions capture the whole display; bind each step to the
-            # exact foreground package recorded with the skill, not just labels.
-            if await brain.front_bundle() != routine.target:
-                return None
+        # Bind every step to the original app. Android captures the full display,
+        # so a foreground-app change must invalidate the shortcut immediately.
+        current_app = await brain.front_bundle()
+        if current_app and current_app != routine.target:
+            return None
         # Frames held by the app: the newest is from before the hold, so no
         # step resolves on it. Wait for a newer one, or stop and name the cause.
         why = await brain._wait_frames()
