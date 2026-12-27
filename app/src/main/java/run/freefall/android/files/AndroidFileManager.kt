@@ -211,7 +211,12 @@ object AndroidFileManager {
             } ?: return null
             return md.digest().joinToString("") { "%02x".format(it) }
         }
-        fun mimeFor(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        fun mimeFor(name: String): String {
+            val ext = name.substringAfterLast('.', "").lowercase()
+            require(ext in setOf("", "txt", "md", "csv", "json", "xml", "html", "htm", "css", "js", "kt", "java", "py", "pdf", "docx", "xlsx", "pptx")) {
+                "Primus can create text, Markdown, CSV, JSON, XML, PDF, DOCX, XLSX and PPTX files only."
+            }
+            return when (ext) {
             "md" -> "text/markdown"
             "csv" -> "text/csv"
             "json" -> "application/json"
@@ -226,6 +231,7 @@ object AndroidFileManager {
             "png" -> "image/png"
             "jpg", "jpeg" -> "image/jpeg"
             else -> "text/plain"
+            }
         }
         return when (operation) {
             "undo" -> {
