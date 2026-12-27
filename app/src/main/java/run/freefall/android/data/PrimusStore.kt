@@ -267,6 +267,18 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
+    fun updateMemory(id: String, content: String) {
+        val text = content.trim()
+        if (text.isEmpty()) return
+        writableDatabase.update(
+            "memories",
+            ContentValues().apply { put("content", text); put("updated_at", System.currentTimeMillis()) },
+            "id=?",
+            arrayOf(id),
+        )
+    }
+
+    @Synchronized
     fun deleteMemory(id: String) {
         writableDatabase.delete("memories", "id=?", arrayOf(id))
     }
