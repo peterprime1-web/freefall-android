@@ -135,6 +135,7 @@ class BrainClientTest {
             val confirms = LinkedBlockingQueue<Triple<String, String, Double>>()
             val says = LinkedBlockingQueue<String>()
             val errors = LinkedBlockingQueue<Pair<String, String>>()
+            val fileRequests = LinkedBlockingQueue<Pair<String, JSONObject>>()
             val listener = object : BrainListener {
                 override fun onSessionCreated(session: String, brain: String, provider: String?, decider: String?, stt: String?, voiceLocal: Boolean) {
                     created.countDown()
@@ -146,6 +147,10 @@ class BrainClientTest {
 
                 override fun onConfirmRequest(confirmId: String, summary: String, countdownS: Double) {
                     confirms.put(Triple(confirmId, summary, countdownS))
+                }
+
+                override fun onFileRequest(requestId: String, request: JSONObject) {
+                    fileRequests.put(requestId to request)
                 }
 
                 override fun onSay(text: String) {
@@ -200,6 +205,10 @@ class BrainClientTest {
                     .put("data", JSONObject().put("text", "This is a dry run.")),
             )
             ws.sendText(
+                JSONObject().put("type", "file.request").put("id", "evt_file").put("session", "sess_1").put("ts", 1.25)
+                    .put("data", JSONObject().put("request_id", "file_123").put("operation", "list").put("path", "")),
+            )
+            ws.sendText(
                 JSONObject().put("type", "computer.commands").put("id", "evt_4").put("session", "sess_1").put("ts", 1.3)
                     .put(
                         "data",
@@ -237,6 +246,9 @@ class BrainClientTest {
             assertEquals("c_2", cmds[1].cmdId)
             assertEquals(17, cmds[1].frameSeq)
             assertEquals("This is a dry run.", says.poll(4, TimeUnit.SECONDS))
+            val fileRequest = fileRequests.poll(4, TimeUnit.SECONDS) ?: throw AssertionError("no file.request")
+            assertEquals("file_123", fileRequest.first)
+            assertEquals("list", fileRequest.second.getString("operation"))
             val cf = confirms.poll(4, TimeUnit.SECONDS) ?: throw AssertionError("no confirm.request")
             assertEquals("cf_1", cf.first)
             assertEquals("press return (send)", cf.second)
@@ -300,6 +312,13 @@ class BrainClientTest {
             assertFalse(r.has("error"))
             assertEquals("dry-run", r.getJSONObject("observed").getString("via"))
             assertEquals("mouse_move 640.0 360.0", r.getJSONObject("observed").getJSONArray("planned").getString(0))
+
+            client.sendFileResult("file_123", ok = true, output = """{"items":[]}""")
+            val fileResultEnv = JSONObject(String(ws.next().bytes))
+            assertEquals("file.result", fileResultEnv.getString("type"))
+            assertEquals("file_123", fileResultEnv.getJSONObject("data").getString("request_id"))
+            assertTrue(fileResultEnv.getJSONObject("data").getBoolean("ok"))
+            assertEquals("""{"items":[]}""", fileResultEnv.getJSONObject("data").getString("output"))
 
             client.sendConfirmReply("cf_1", approved = false)
             val replyEnv = JSONObject(String(ws.next().bytes))
