@@ -43,7 +43,7 @@ Source in `app/src/main/python/freefall/` (LICENSE included), synced to upstream
   - `sms NUMBER "text"` · `call NUMBER` (dialer) · `url URL` · `navigate "place"` · `share "text"`
   - `volume 0-100|up|down|mute` · `brightness 0-100|up|down` · `flashlight on|off`
   - `open "App"` (launcher / `CATEGORY_APP_MESSAGING` aliases, e.g. `open "短信"` → 信息);
-- Chinese voice and assistant-style chat: `say`/`done`/`label` and user-facing summaries are required in Simplified Chinese; chat/questions are answered with `say` without touching the screen; built-in English errors are localized to Chinese before TTS;
+- Voice and assistant-style chat: `say`/`done`/`label` and user-facing summaries are spoken in English using Android system TTS; chat/questions are answered with `say` without touching the screen;
 - conversation memory: Android keeps the last 12 turns / 1 hour (including the assistant's `say` replies);
 - loop guards: exact-repeat guard plus Android 5-turn no-screen-change → `stuck` (warning after 3 turns).
 
@@ -57,8 +57,8 @@ Four bottom tabs: **运行** (setup check card, status, one state-machine primar
    - with the accessibility service connected the app captures screens through `AccessibilityService.takeScreenshot` (Android 11+, borrowed from MuseDive) and skips the MediaProjection prompt;
    - otherwise with Shizuku authorized it uses Shizuku UiAutomation screenshots;
    - otherwise accept the MediaProjection prompt; the foreground service and embedded brain start.
-   - Wake word is on by default (first use downloads the ~42 MB Vosk small Chinese model `vosk-model-small-cn-0.22` into app files and unzips it). Once ready, just say **「小爱同学」** (also 「小爱小爱」/「嗨小爱」). It speaks 「在」, listens to one utterance automatically, sends it to the brain, speaks the reply, then returns to wake standby. No clicks or hold-to-talk needed; you can also turn wake word off and use PTT, continuous conversation or typed input.
-4. Replies, task outcomes and user-facing errors are spoken in Chinese by system TTS (disable via **语音播报** in 权限). Continuous mode pauses capture while TTS speaks and resumes after; multi-turn context is kept.
+   - Wake word is off until enabled from the Chat screen. On first use it downloads the Vosk small English US model `vosk-model-small-en-us-0.15` into app files. Once ready, say **“Hey Primus”** (also “Hello Primus”). Primus listens to one utterance, sends it to the brain, speaks the reply, then returns to wake-word standby. No clicks or hold-to-talk needed; you can also turn wake word off and use PTT, continuous conversation or typed input.
+4. Replies, task outcomes and user-facing errors are spoken in English by Android system TTS when voice replies are enabled. Continuous mode pauses capture while TTS speaks and resumes after; multi-turn context is kept.
 5. Notification actions are separate: **暂停** stops continuous voice/wake word/PTT/TTS and drops pending commands while keeping the service and brain session; the notification switches to **继续 / 停止**; **继续** restores the previous voice mode; **停止** exits the service and disables saved wake word. Volume Down twice = pause (requires Primus accessibility; keep it enabled alongside GKD).
 6. The desktop floating capsule is **hidden by default** — no on-screen status/mic/stop button after starting. Enable **显示桌面悬浮胶囊** in 权限 to show it live; bubbles/confirmations/drawings still use overlay permission (revoking overlay disables those, and risky confirmations are denied).
 7. Screen understanding: JPEG frames (long edge 1280, quality 70; MediaProjection change-gated up to ~10 fps with 1 s heartbeat, or Shizuku UiAutomation ~450 ms/frame) go to the multimodal planner, which can `inspect X Y W H` a region, show `answer` cards and speak `say`. Ask “what is on screen / read this” (requires a vision model + network; `FLAG_SECURE` windows capture blank).
@@ -93,7 +93,7 @@ Confirmations (`confirm.request`) appear as a countdown overlay pill; timeout or
 - `session.create`: embedded brain gets `platform: "android"` (remote brain gets `"linux"`); `capabilities` includes `ax.query`, plus `draw`/`draw.visible` when overlay permission is granted; `confirmations` only when overlay is attached.
 - Screen: MediaProjection or Shizuku `UiAutomation.takeScreenshot` → JPEG (long edge 1280, quality 70); binary media kind 1 with 13-byte `>BdI` header, then `media.frame.meta`.
 - Voice: 24 kHz mono PCM16, 40 ms chunks (kind 2); `input.audio.end` on release or at the end of a continuous utterance. Local RMS VAD: 5 pre-roll chunks, 3 loud chunks to start, 20 quiet chunks (~0.8 s) to end, 30 s cap.
-- Wake word: Vosk small Chinese model on 16 kHz PCM, matches 小爱同学 / 小爱小爱 / 嗨小爱; wake audio stays on-device.
+- Wake word: Vosk small English US model on 16 kHz PCM, matches “Hey Primus” / “Hello Primus”; wake audio stays on-device.
 - `computer.commands`: parsed by `core/Commands.kt` (ported from `clients/core/src/lines.rs`); `observed.via` uses protocol values; `ax.query → ax.result` returns the foreground app's accessibility tree (password fields and children omitted); draw lines render on the planned frame mapping; element drawings are refused (no `ax.elements`).
 - Frame mapping ring keeps the last 512 frames; overlay chip becomes touch-through during agent gestures.
 
@@ -115,7 +115,7 @@ Confirmations (`confirm.request`) appear as a countdown overlay pill; timeout or
 - Screen understanding relies on a cloud multimodal model (vision + network); `FLAG_SECURE` screens capture blank; no offline OCR.
 - STT needs a hosted key (`openai:…`, `deepseek:asr`, …); local `parakeet`/`whisper-local` would need unbundled `onnxruntime`.
 - Wake word uses the small Vosk Chinese model (~42 MB first download), accuracy depends on noise, no low-power DSP, continuous arming costs battery; re-arm after a service restart (auto-restore depends on Android background rules); commands after waking still use brain STT.
-- System TTS depends on an installed Chinese voice; not a cloud neural voice.
+- System TTS prefers an installed English voice where available; it is not a cloud neural voice.
 - Keep-alive: Honor/Huawei need manual auto-start/background permissions and ignored battery optimizations; after reboot/process kill MediaProjection consent is lost and the agent must be started again; Android 14+ background microphone FGS restrictions may block boot auto-restore.
 - Continuous mode has no echo cancellation; noisy rooms can trigger empty utterances; a ~0.8 s pause splits a sentence in two.
 - If another app such as GKD takes over accessibility and disables Primus's service, Volume Down shortcuts and AX actions stop working; keep both enabled. Notification pause/stop works without accessibility.
