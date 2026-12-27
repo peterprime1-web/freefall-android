@@ -579,6 +579,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             main.removeCallbacks(continuousWatchdog)
             synchronized(gate) { gate.reset(); utterance.clear() }
             generation++
+            fileRequestCancelled.values.forEach { it.set(true) }
             synchronized(queueLock) { queue.clear() }
             FreefallAccessibilityService.listener = null
             if (recorder?.active == true) recorder?.stop()
