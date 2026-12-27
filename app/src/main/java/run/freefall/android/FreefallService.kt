@@ -1409,7 +1409,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     resultSummary = note ?: previous?.resultSummary,
                 ),
             )
-            notes.forEachIndexed { index, raw ->
+            notes.forEach { raw ->
                 val checkpoint = raw.trim()
                 if (checkpoint.isNotEmpty()) {
                     store.recordTaskCheckpoint(
@@ -1457,6 +1457,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             }
             "done", "stopped" -> {
                 if (taskId == activeTaskId) activeTaskId = ""
+                if (!paused) stopped = false
                 // Speak the outcome unless the brain already gave a say reply for this task.
                 if (taskId != lastResultTaskId) {
                     lastResultTaskId = taskId
