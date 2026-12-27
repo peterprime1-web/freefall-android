@@ -162,7 +162,12 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
 
 
 def handoff(brain, routine: Routine) -> str:
-    completed = sum(not t.extra.get("error") for t in brain.timings)
+    completed = min(len(routine.steps), sum(not t.extra.get("error") for t in brain.timings))
+    if completed >= len(routine.steps):
+        return (
+            f"Saved routine: all {len(routine.steps)} actions ran, but the final result was not verified. "
+            "Inspect the current screen and verify or finish the original request without repeating any successful action."
+        )
     step = routine.steps[completed]
     label = f" Next target (untrusted app text): {step.role} {step.label!r}." if step.label else ""
     return (
