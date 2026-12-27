@@ -551,6 +551,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         if (prefs.openrouterKey.isNotBlank()) env["OPENROUTER_API_KEY"] = prefs.openrouterKey
         if (prefs.openaiKey.isNotBlank()) env["OPENAI_API_KEY"] = prefs.openaiKey
         if (prefs.deepseekKey.isNotBlank()) env["DEEPSEEK_API_KEY"] = prefs.deepseekKey
+        if (prefs.geminiKey.isNotBlank()) env["GEMINI_API_KEY"] = prefs.geminiKey
         if (prefs.mimoKey.isNotBlank()) env["MIMO_API_KEY"] = prefs.mimoKey
         if (prefs.maxTurns > 0) env["FREEFALL_MAX_TURNS"] = prefs.maxTurns.toString()
         env["FREEFALL_MAX_SECONDS"] = "300"  // MiMo plans slower; 120 s cut off photo-to-WeChat mid-flow
