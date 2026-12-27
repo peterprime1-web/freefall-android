@@ -17,13 +17,24 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
     "primus.db",
     null,
-    1,
+    2,
 ) {
     data class TaskEvent(
         val id: String,
         val taskId: String,
         val status: TaskStatus,
         val summary: String?,
+        val createdAtEpochMs: Long,
+    )
+
+    data class TaskCheckpoint(
+        val id: String,
+        val taskId: String,
+        val sourceKey: String,
+        val kind: String,
+        val label: String,
+        val status: String,
+        val detail: String?,
         val createdAtEpochMs: Long,
     )
 
@@ -82,6 +93,20 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
         )
         db.execSQL("CREATE INDEX task_events_task_time ON task_events(task_id, created_at DESC)")
         db.execSQL(
+            """CREATE TABLE task_checkpoints (
+                id TEXT PRIMARY KEY NOT NULL,
+                task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                source_key TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                label TEXT NOT NULL,
+                status TEXT NOT NULL,
+                detail TEXT,
+                created_at INTEGER NOT NULL,
+                UNIQUE(task_id, source_key)
+            )""".trimIndent(),
+        )
+        db.execSQL("CREATE INDEX task_checkpoints_task_time ON task_checkpoints(task_id, created_at ASC)")
+        db.execSQL(
             """CREATE TABLE memories (
                 id TEXT PRIMARY KEY NOT NULL,
                 content TEXT NOT NULL,
@@ -92,7 +117,22 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Versioned migrations are added here; never silently drop user data.
+        if (oldVersion < 2) {
+            db.execSQL(
+                """CREATE TABLE task_checkpoints (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                    source_key TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    detail TEXT,
+                    created_at INTEGER NOT NULL,
+                    UNIQUE(task_id, source_key)
+                )""".trimIndent(),
+            )
+            db.execSQL("CREATE INDEX task_checkpoints_task_time ON task_checkpoints(task_id, created_at ASC)")
+        }
     }
 
     @Synchronized
@@ -216,6 +256,60 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                 put("created_at", task.updatedAtEpochMs)
             },
         )
+    }
+
+    /**
+     * Append a durable, de-duplicated execution checkpoint. sourceKey is generated
+     * by the caller from a protocol note or command id; command arguments are
+     * deliberately not persisted because they can contain private text.
+     */
+    @Synchronized
+    fun recordTaskCheckpoint(
+        taskId: String,
+        sourceKey: String,
+        kind: String,
+        label: String,
+        status: String,
+        detail: String? = null,
+    ) {
+        if (taskId.isBlank() || sourceKey.isBlank() || label.isBlank()) return
+        val taskExists = getTask(taskId) != null
+        if (!taskExists) return
+        writableDatabase.insertWithOnConflict(
+            "task_checkpoints",
+            null,
+            ContentValues().apply {
+                put("id", UUID.randomUUID().toString())
+                put("task_id", taskId)
+                put("source_key", sourceKey)
+                put("kind", kind.take(32))
+                put("label", label.take(240))
+                put("status", status.take(32))
+                put("detail", detail?.take(240))
+                put("created_at", System.currentTimeMillis())
+            },
+            SQLiteDatabase.CONFLICT_IGNORE,
+        )
+    }
+
+    @Synchronized
+    fun taskCheckpoints(taskId: String): List<TaskCheckpoint> {
+        val out = ArrayList<TaskCheckpoint>()
+        readableDatabase.query(
+            "task_checkpoints", null, "task_id=?", arrayOf(taskId), null, null, "created_at ASC", "200",
+        ).use { c ->
+            while (c.moveToNext()) out += TaskCheckpoint(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("task_id")),
+                c.getString(c.getColumnIndexOrThrow("source_key")),
+                c.getString(c.getColumnIndexOrThrow("kind")),
+                c.getString(c.getColumnIndexOrThrow("label")),
+                c.getString(c.getColumnIndexOrThrow("status")),
+                c.getString(c.getColumnIndexOrThrow("detail")),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+            )
+        }
+        return out
     }
 
     @Synchronized

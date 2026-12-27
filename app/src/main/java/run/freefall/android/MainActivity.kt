@@ -822,7 +822,13 @@ class MainActivity : Activity(), AgentBus.Listener {
 
     private fun screenLog(): View = screen {
         addView(card {
-            addView(textView("Task history · tap a task for its timeline", 13f, TEXT, bold = true))
+            addView(textView("Task history · tap a task for its progress, actions and status history", 13f, TEXT, bold = true))
+            addView(action("Stop current task", Color.parseColor("#FCEDEA"), Color.parseColor("#A33E32"), Color.parseColor("#E8C9C3")).apply {
+                setOnClickListener {
+                    val stopped = FreefallService.instance?.stopCurrentTask() == true
+                    toast(if (stopped) "Stop requested" else "No active task to stop")
+                }
+            })
             taskHistoryText = textView("Tasks created by Primus will appear here.", 12f, MUTED).apply {
                 setPadding(0, d(8), 0, d(8))
                 setOnClickListener { showTaskHistory() }
@@ -1138,19 +1144,39 @@ class MainActivity : Activity(), AgentBus.Listener {
         val shizukuCapture = !a11yCapture && PrivilegedShell.mode() == PrivilegedShell.Mode.SHIZUKU &&
             PrivilegedShell.waitForShizukuService(1500)
         if (a11yCapture || shizukuCapture) {
-            AgentBus.log(if (a11yCapture) "Using accessibility capture; separate screen-recording permission is not needed." else "Using Shizuku UI automation capture; separate screen-recording permission is not needed.")
-            val i = Intent(this, FreefallService::class.java)
-                .setAction(FreefallService.ACTION_START)
-                .putExtra(FreefallService.EXTRA_URL, prefs.brainUrl)
-                .putExtra(FreefallService.EXTRA_MODE, prefs.mode.wire)
-                .putExtra(FreefallService.EXTRA_CONSENT, prefs.driveConsent)
-                .putExtra(FreefallService.EXTRA_SPEAK, prefs.speakReplies)
-            startForegroundService(i)
+            showScreenCaptureDisclosure {
+                AgentBus.log(if (a11yCapture) "Using accessibility capture; separate screen-recording permission is not needed." else "Using Shizuku UI automation capture; separate screen-recording permission is not needed.")
+                startAgentWithoutProjection()
+            }
             return
         }
-        val mpm = getSystemService(MediaProjectionManager::class.java)
-        @Suppress("DEPRECATION")
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE)
+        showScreenCaptureDisclosure {
+            val mpm = getSystemService(MediaProjectionManager::class.java)
+            @Suppress("DEPRECATION")
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE)
+        }
+    }
+
+    private fun showScreenCaptureDisclosure(onContinue: () -> Unit) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Allow Primus to inspect your screen?")
+            .setMessage(
+                "While a Primus session is running, screen frames are captured so the assistant can understand the app and the task. Frames are sent to the brain/model configured in Settings; depending on that provider, screen content may leave this device. You can stop the session at any time.\n\n" +
+                    "Screen inspection does not grant permission to tap, type or control apps. Computer interaction is governed separately by the Safety mode and Drive consent. Sensitive apps on your blocklist remain excluded."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ -> onContinue() }
+            .show()
+    }
+
+    private fun startAgentWithoutProjection() {
+        val i = Intent(this, FreefallService::class.java)
+            .setAction(FreefallService.ACTION_START)
+            .putExtra(FreefallService.EXTRA_URL, prefs.brainUrl)
+            .putExtra(FreefallService.EXTRA_MODE, prefs.mode.wire)
+            .putExtra(FreefallService.EXTRA_CONSENT, prefs.driveConsent)
+            .putExtra(FreefallService.EXTRA_SPEAK, prefs.speakReplies)
+        startForegroundService(i)
     }
 
     @Deprecated("Activity result API not used to keep the project free of AndroidX")
@@ -1360,13 +1386,30 @@ class MainActivity : Activity(), AgentBus.Listener {
             .setItems(tasks.map { it.goal }.toTypedArray()) { _, which ->
                 val task = tasks[which]
                 val events = store.taskEvents(task.id)
-                val details = events.joinToString("\n\n") {
-                    it.status.name.lowercase().replace('_', ' ') + " · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.createdAtEpochMs)) +
-                        (it.summary?.takeIf { s -> s.isNotBlank() }?.let { s -> "\n" + s } ?: "")
+                val checkpoints = store.taskCheckpoints(task.id)
+                val formatter = java.text.DateFormat.getDateTimeInstance()
+                val progress = checkpoints.joinToString("\n\n") { step ->
+                    val time = formatter.format(java.util.Date(step.createdAtEpochMs))
+                    val state = step.status.replace('_', ' ')
+                    buildString {
+                        append("• ").append(step.label).append("  [").append(state).append("]")
+                        append("\n").append(time)
+                        step.detail?.takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
+                    }
+                }
+                val timeline = events.joinToString("\n\n") {
+                    it.status.name.lowercase().replace('_', ' ') + " · " + formatter.format(java.util.Date(it.createdAtEpochMs)) +
+                        (it.summary?.takeIf { value -> value.isNotBlank() }?.let { value -> "\n" + value } ?: "")
+                }
+                val details = buildString {
+                    append("Status: ").append(task.status.name.lowercase().replace('_', ' '))
+                    task.resultSummary?.takeIf { it.isNotBlank() }?.let { append("\n\n").append(it) }
+                    if (progress.isNotBlank()) append("\n\nProgress and actions\n").append(progress)
+                    if (timeline.isNotBlank()) append("\n\nStatus history\n").append(timeline)
                 }
                 android.app.AlertDialog.Builder(this)
                     .setTitle(task.goal)
-                    .setMessage(details.ifBlank { task.resultSummary ?: task.status.name })
+                    .setMessage(details.ifBlank { "No execution details recorded yet." })
                     .setPositiveButton("Close", null)
                     .show()
             }
@@ -1445,7 +1488,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         logBuffer.append(line).append('\n')
         if (logBuffer.length > 9000) logBuffer.delete(0, logBuffer.length - 6500)
         logText.text = logBuffer
-        if (line.contains("说：")) renderConversation()
-        if (line.contains("任务 ")) renderTaskHistory()
+        if (line.contains("说：") || line == "Voice transcript saved to conversation") renderConversation()
+        if (line.contains("任务 ") || line.contains("Stop requested for task")) renderTaskHistory()
     }
 }

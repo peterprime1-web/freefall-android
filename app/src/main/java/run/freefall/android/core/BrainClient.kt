@@ -74,6 +74,7 @@ interface BrainListener {
     fun onSessionCreated(session: String, brain: String, provider: String?, decider: String?, stt: String?, voiceLocal: Boolean) {}
     fun onLabel(label: String, detail: String?) {}
     fun onSay(text: String) {}
+    fun onTranscript(text: String) {}
     fun onTask(taskId: String, state: String, title: String, notes: List<String>) {}
     fun onCommands(cmds: List<WireCommand>) {}
     fun onConfirmRequest(confirmId: String, summary: String, countdownS: Double) {}
@@ -222,6 +223,9 @@ class BrainClient(
 
     fun sendTextRequest(text: String) = sendRaw("input.text.append", JSONObject().put("text", text))
 
+    /** Explicitly cancel the active planner task without closing the session. */
+    fun sendTaskStop() = sendRaw("task.stop", JSONObject())
+
     fun sendFrame(seq: Int, jpeg: ByteArray, width: Int, height: Int, captured: Double, scale: Double) {
         val ts = now()
         sendBinary(Media.pack(Media.KIND_SCREEN_FRAME, ts, seq, jpeg))
@@ -242,11 +246,14 @@ class BrainClient(
         sendBinary(Media.pack(Media.KIND_AUDIO_IN, now(), seq, pcm16le, offset, length))
     }
 
-    fun sendAudioEnd(pointerX: Double, pointerY: Double) {
-        sendRaw(
-            "input.audio.end",
-            JSONObject().put("pointer", JSONObject().put("x", pointerX).put("y", pointerY)),
-        )
+    fun sendAudioEnd(pointerX: Double, pointerY: Double, approvedMemories: List<String> = emptyList()) {
+        val data = JSONObject().put("pointer", JSONObject().put("x", pointerX).put("y", pointerY))
+        if (approvedMemories.isNotEmpty()) {
+            data.put("memories", JSONArray().apply {
+                approvedMemories.take(20).forEach { put(it.take(500)) }
+            })
+        }
+        sendRaw("input.audio.end", data)
     }
 
     fun sendResults(results: List<CommandResult>) {
@@ -369,6 +376,7 @@ class BrainClient(
             }
             "computer.label.updated" -> listener.onLabel(d.optString("label", "Idle"), d.optStringOrNull("detail"))
             "say" -> listener.onSay(d.optString("text", ""))
+            "input.transcript" -> listener.onTranscript(d.optString("text", ""))
             "task.updated" -> {
                 val notes = ArrayList<String>()
                 val a = d.optJSONArray("notes")

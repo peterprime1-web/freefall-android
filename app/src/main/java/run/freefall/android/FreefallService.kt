@@ -668,6 +668,30 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     // ------------------------------------------------------------ activity / overlay API
 
+    /** Cancels the current planner task while keeping Primus and its session running. */
+    fun stopCurrentTask(): Boolean {
+        val taskId = activeTaskId
+        val c = client
+        if (!running || taskId.isBlank() || c == null || c.closed) return false
+        stopped = true
+        dropPending("user-input", "bad_command: task cancelled by the user")
+        c.sendTaskStop()
+        store.recordTaskCheckpoint(
+            taskId = taskId,
+            sourceKey = "user-stop:${System.currentTimeMillis()}",
+            kind = "control",
+            label = "Stop requested by user",
+            status = "requested",
+        )
+        AgentBus.log("Stop requested for task $taskId")
+        return true
+    }
+
+    private fun sendAudioEndWithContext(target: BrainClient? = client) {
+        val approved = store.memories().take(20).map { it.content }
+        target?.sendAudioEnd(lastPointerX, lastPointerY, approved)
+    }
+
     fun sendText(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
@@ -840,7 +864,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             refreshLabel()
             return
         }
-        runCatching { client?.sendAudioEnd(lastPointerX, lastPointerY) }
+        runCatching { sendAudioEndWithContext() }
         brainLabel = "Thinking"
         refreshLabel()
     }
@@ -1075,7 +1099,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     brainLabel = "Thinking"
                     brainDetail = null
                     for (part in parts!!) c.sendAudio(audioSeq.getAndIncrement(), part)
-                    c.sendAudioEnd(lastPointerX, lastPointerY)
+                    sendAudioEndWithContext(c)
                 }
             }
         }
@@ -1331,6 +1355,24 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         }
     }
 
+    override fun onTranscript(text: String) {
+        val transcript = text.trim()
+        if (transcript.isEmpty()) return
+        val conversationId = conversationForCurrentTurn.ifBlank { prefs.activeConversationId }
+        if (conversationId.isBlank()) return
+        val conversation = store.getConversation(conversationId) ?: return
+        store.appendMessage(
+            AssistantMessage(
+                UUID.randomUUID().toString(),
+                conversation.id,
+                MessageRole.USER,
+                transcript,
+                System.currentTimeMillis(),
+            ),
+        )
+        AgentBus.log("Voice transcript saved to conversation")
+    }
+
     override fun onSay(text: String) {
         if (text.isBlank()) return
         overlay?.say(text)
@@ -1368,6 +1410,37 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     resultSummary = note ?: previous?.resultSummary,
                 ),
             )
+            notes.forEach { raw ->
+                val checkpoint = raw.trim()
+                if (checkpoint.isNotEmpty()) {
+                    store.recordTaskCheckpoint(
+                        taskId = taskId,
+                        sourceKey = "planner-note:${checkpoint.hashCode()}",
+                        kind = "planner",
+                        label = checkpoint,
+                        status = "reported",
+                    )
+                }
+            }
+            if (status == TaskStatus.SUCCEEDED) {
+                store.recordTaskCheckpoint(
+                    taskId = taskId,
+                    sourceKey = "outcome:completed",
+                    kind = "outcome",
+                    label = "Primus reported that the task finished.",
+                    status = "completed",
+                    detail = "The planner's completion report is recorded. Check the resulting app or content before relying on consequential changes.",
+                )
+            } else if (status == TaskStatus.FAILED || status == TaskStatus.CANCELLED || status == TaskStatus.NEEDS_REVIEW) {
+                store.recordTaskCheckpoint(
+                    taskId = taskId,
+                    sourceKey = "outcome:${status.name.lowercase()}",
+                    kind = "outcome",
+                    label = "Task ended: ${status.name.lowercase().replace('_', ' ')}",
+                    status = status.name.lowercase(),
+                    detail = note,
+                )
+            }
         }
         when (state) {
             "active", "queued" -> {
@@ -1384,6 +1457,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 }
             }
             "done", "stopped" -> {
+                if (taskId == activeTaskId) activeTaskId = ""
+                if (!paused) stopped = false
                 // Speak the outcome unless the brain already gave a say reply for this task.
                 if (taskId != lastResultTaskId) {
                     lastResultTaskId = taskId
@@ -1519,6 +1594,26 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     if (result.ok) "ok ${result.observed?.toString()?.take(120).orEmpty()}" else "FAILED ${result.error.orEmpty()}",
             )
             c.sendResults(listOf(result))
+            // Keep a minimal execution audit for the active task. Never persist
+            // command arguments: a type command may contain private messages.
+            val taskId = activeTaskId
+            if (taskId.isNotBlank() && store.getTask(taskId) != null) {
+                val verb = next.line.trim().takeWhile { it.isLetterOrDigit() || it == '_' }
+                    .lowercase(Locale.US).ifBlank { "action" }
+                val safeDetail = if (result.ok) {
+                    result.observed?.optString("via")?.takeIf { it.isNotBlank() }?.let { "via $it" }
+                } else {
+                    result.error?.substringBefore(':')?.take(80)
+                }
+                store.recordTaskCheckpoint(
+                    taskId = taskId,
+                    sourceKey = "command:${next.cmdId}",
+                    kind = "action",
+                    label = verb,
+                    status = if (result.ok) "executed" else "failed",
+                    detail = safeDetail,
+                )
+            }
         }
     }
 
