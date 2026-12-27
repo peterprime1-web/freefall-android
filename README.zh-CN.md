@@ -57,12 +57,7 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home \
 - **日志**：实时客户端/brain 日志（也写入 `files/freefall.log`）。
 
 1. 安装 APK。在 **权限** Tab 授权：麦克风、Primus 无障碍（与 GKD 等其它无障碍服务可同时开启；Android 13+ 侧载安装需先在 系统设置 → 应用 → Primus → ⋮ 允许受限设置）、通知（可选）、悬浮窗（仅在使用气泡/确认条/绘图时需要）；要用 `sms` / `brightness` 时再授权短信 / 修改系统设置。
-2. 在 **设置** 填入模型：默认是小米 MiMo：`provider=mimo:mimo-v2.6-flash`（全模态视觉，也支持 `mimo:mimo-v2.6-pro`）、`MIMO_API_KEY=…`（内置 OpenAI 兼容地址 `https://api.xiaomimimo.com/v1`）、`decider=local`、`stt=deepseek:asr`（语音转写仍用 DeepSeek）。想换 DeepSeek 可填 `provider=deepseek:deepseek-flash`、`DEEPSEEK_API_KEY=…`。保持 Brain 地址 `ws://127.0.0.1:8765/v1/session`。
-3. 回到 **运行** 点 **开始**：
-   - 无障碍服务已连接时直接用 AccessibilityService 的 `takeScreenshot`（Android 11+）截图，跳过录屏授权弹窗（借鉴 MuseDive）；
-   - 否则已授权 Shizuku 时用 Shizuku UiAutomation 截图；
-   - 都没有时才弹出系统录屏授权。
-   - 语音唤醒默认开启（第一次会下载约 42 MB 的离线中文模型 Vosk `vosk-model-small-cn-0.22` 到应用私有目录并解压）；就绪后直接说 **「小爱同学」**（也叫「小爱小爱」「嗨小爱」）。唤醒后 TTS 说「在」，自动监听一句指令，交给 brain 处理并语音播报回复，然后回到唤醒待机。
+2. 在 **设置** 填入模型：默认是小米 MiMo：`provider=mimo:mimo-v2.6-flash`（全模态视觉，也支持 `mimo:mimo-v2.6-pro`）、`新安装默认使用 Gemini：`provider=gemini:gemini-2.5-flash`、`GEMINI_API_KEY=…`、`decider=local`。Gemini 支持文本流式回复和屏幕图像理解；API Key 单独保存在 Android Keystore 加密存储中。仍可切换到 MiMo（`provider=mimo:mimo-v2.6-flash`、`MIMO_API_KEY=…`）或 DeepSeek（`provider=deepseek:deepseek-flash`、`DEEPSEEK_API_KEY=…`）。语音转写服务在 `stt` 中单独配置。（第一次会下载约 42 MB 的离线中文模型 Vosk `vosk-model-small-cn-0.22` 到应用私有目录并解压）；就绪后直接说 **「小爱同学」**（也叫「小爱小爱」「嗨小爱」）。唤醒后 TTS 说「在」，自动监听一句指令，交给 brain 处理并语音播报回复，然后回到唤醒待机。
    - 之后无需点击或按住说话；也可以关闭唤醒，使用 **按住说话**、**连续对话** 或直接打字。
 4. 语音回复与操作结果默认由系统 TTS 以中文朗读（「权限」Tab 的 **语音播报** 可关闭）；连续对话在 TTS 播放时会暂停拾音，读完自动继续；同一会话支持多轮上下文追问。
 5. 通知栏操作分开：**暂停** 停止连续对话/语音唤醒/按住说话/TTS 并丢弃待执行命令，但保留前台服务和 brain 会话；通知变为 **继续 / 停止**；**继续** 恢复暂停前的语音模式；**停止** 退出前台服务并关闭唤醒记忆。一秒内连按两次音量下键 = 暂停（急停，需要 Primus 无障碍开启）。GKD 等其它应用若启用了无障碍，请确认 Primus 的无障碍仍处于开启状态。
