@@ -42,10 +42,10 @@ file copy "relative/source" "relative/destination-folder"
 1. The planner emits a validated `file` command.
 2. For create, mkdir, rename, delete, move and copy, the brain asks for explicit approval through the existing confirmation overlay. No attached confirmation UI means deny.
 3. Only after approval does the brain send a structured `file.request` event to the authenticated Android client.
-- Only one file tool may run per planner turn. The brain defers `say`/`done` responses until the next turn so the planner can review the tool result before reporting completion.
-4. Kotlin resolves each relative path by enumerating child documents inside the persisted SAF tree; it never accepts a filesystem path from the model.
-5. Kotlin returns a structured `file.result`. The planner receives that result and must not claim success without it.
-6. Stop/cancellation cancels a waiting planner request and sends a best-effort cancellation signal to the Android worker, which checks immediately before each provider operation. A provider call already in progress may not be interruptible or reversible. File tool actions are not run in Dry-run mode; reads/searches are allowed, while changes require Background or Drive.
+4. Only one file tool may run per planner turn. The brain defers `say`/`done` responses until the next turn so the planner can review the tool result before reporting completion.
+5. Kotlin resolves each relative path by enumerating child documents inside the persisted SAF tree; it never accepts a filesystem path from the model.
+6. Kotlin returns a structured `file.result`. The planner receives that result and must not claim success without it.
+7. Stop/cancellation cancels a waiting planner request and sends a best-effort cancellation signal to the Android worker, which checks immediately before each provider operation. A provider call already in progress may not be interruptible or reversible. File tool actions are not run in Dry-run mode; reads/searches are allowed, while changes require Background or Drive.
 
 ### Safety details
 
