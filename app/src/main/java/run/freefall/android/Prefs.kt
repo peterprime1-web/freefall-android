@@ -76,6 +76,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("overlay_y", v).apply()
 
     // Embedded brain (the stock Python server bundled in the APK).
+    /** Explicit opt-in to saving eligible completed workflows as skill candidates. */
+    var learnSkills: Boolean
+        get() = sp.getBoolean("learn_skills", false)
+        set(v) = sp.edit().putBoolean("learn_skills", v).apply()
+
     var embeddedBrain: Boolean
         get() = sp.getBoolean("embedded_brain", true)
         set(v) = sp.edit().putBoolean("embedded_brain", v).apply()

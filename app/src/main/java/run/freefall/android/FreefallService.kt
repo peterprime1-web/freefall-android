@@ -428,7 +428,11 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         val useEmbedded = prefs.embeddedBrain && ep != null && ep.loopback
         val caps = ArrayList<String>()
         caps.add("ax.query")
-        if (useEmbedded) caps.add("files")
+        if (useEmbedded) {
+            caps.add("files")
+            caps.add("routines")
+            if (prefs.learnSkills) caps.add("routine.record")
+        }
         if (attached) {
             caps.add("draw")
             caps.add("draw.visible")
@@ -1338,6 +1342,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         AgentBus.log("会话已建立 session=$session（$info）")
         updateNotification("Connected")
         sendStateNow()
+        refreshRoutines()
         if (useShizukuCapture || useAccessibilityCapture) startShizukuCapture()
         if (prefs.wakeWord && !wakeEnabled && !continuous) {
             main.postDelayed({ if (running && !wakeEnabled && !continuous) startWakeWord() }, 800)
@@ -1393,6 +1398,23 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         speakOut(text, "回复")
     }
 
+    override fun onRoutineCandidate(taskId: String, plan: JSONObject) {
+        val candidate = store.saveSkillCandidate(plan)
+        if (candidate != null) {
+            AgentBus.log("A reusable skill candidate is ready for review: ${candidate.name}")
+            main.post { if (MainActivity.foreground) AgentBus.log("Review it in Activity → Reusable skills. It is disabled until you enable it.") }
+        } else {
+            AgentBus.log("Primus returned a skill candidate that did not pass local validation; it was not saved.")
+        }
+    }
+
+    /** Push only user-enabled, locally stored skills to this authenticated session. */
+    fun refreshRoutines() {
+        val c = client ?: return
+        if (!running || c.closed || c.session == null || !elementsEnabled) return
+        c.sendRoutines(store.enabledSkillPayloads())
+    }
+
     override fun onTask(taskId: String, state: String, title: String, notes: List<String>) {
         val note = notes.lastOrNull()?.takeIf { it.isNotBlank() }
         AgentBus.log("任务 ${taskId.ifEmpty { "-" }} [$state] $title${note?.let { " — ${it.take(160)}" } ?: ""}")
@@ -1421,13 +1443,28 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             notes.forEach { raw ->
                 val checkpoint = raw.trim()
                 if (checkpoint.isNotEmpty()) {
-                    store.recordTaskCheckpoint(
-                        taskId = taskId,
-                        sourceKey = "planner-note:${checkpoint.hashCode()}",
-                        kind = "planner",
-                        label = checkpoint,
-                        status = "reported",
-                    )
+                    val step = Regex(
+                        "^Step (\\d{1,2})/(\\d{1,2}): (.{1,120}) \\| expected: (.{1,120}) \\| status: (verified|blocked)$",
+                        RegexOption.IGNORE_CASE,
+                    ).matchEntire(checkpoint)
+                    if (step != null) {
+                        store.recordTaskCheckpoint(
+                            taskId = taskId,
+                            sourceKey = "plan-step:${checkpoint.hashCode()}",
+                            kind = "plan-step",
+                            label = "Step ${step.groupValues[1]}/${step.groupValues[2]}: ${step.groupValues[3]}",
+                            status = "reported",
+                            detail = "Expected: ${step.groupValues[4]}. Planner-reported status: ${step.groupValues[5].lowercase()}; this note is not an independent app-side verification.",
+                        )
+                    } else {
+                        store.recordTaskCheckpoint(
+                            taskId = taskId,
+                            sourceKey = "planner-note:${checkpoint.hashCode()}",
+                            kind = "planner",
+                            label = checkpoint,
+                            status = "reported",
+                        )
+                    }
                 }
             }
             if (status == TaskStatus.SUCCEEDED) {

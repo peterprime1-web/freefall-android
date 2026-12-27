@@ -76,6 +76,7 @@ interface BrainListener {
     fun onSay(text: String) {}
     fun onTranscript(text: String) {}
     fun onTask(taskId: String, state: String, title: String, notes: List<String>) {}
+    fun onRoutineCandidate(taskId: String, plan: JSONObject) {}
     fun onCommands(cmds: List<WireCommand>) {}
     fun onFileRequest(requestId: String, request: JSONObject) {}
     fun onFileCancel(requestId: String) {}
@@ -227,6 +228,13 @@ class BrainClient(
 
     /** Explicitly cancel the active planner task without closing the session. */
     fun sendTaskStop() = sendRaw("task.stop", JSONObject())
+
+    /** Replace the session-local reusable routine catalog. */
+    fun sendRoutines(routines: List<JSONObject>) {
+        sendRaw("routines.set", JSONObject().put("routines", JSONArray().apply {
+            routines.take(32).forEach { put(it) }
+        }))
+    }
 
     fun sendFrame(seq: Int, jpeg: ByteArray, width: Int, height: Int, captured: Double, scale: Double) {
         val ts = now()
@@ -391,7 +399,9 @@ class BrainClient(
                 val a = d.optJSONArray("notes")
                 if (a != null) for (i in 0 until a.length()) notes.add(a.optString(i))
                 else d.optStringOrNull("notes")?.let { notes.add(it) }
-                listener.onTask(d.opt("task_id")?.toString() ?: "", d.optString("state", ""), d.optString("title", ""), notes)
+                val taskId = d.opt("task_id")?.toString() ?: ""
+                listener.onTask(taskId, d.optString("state", ""), d.optString("title", ""), notes)
+                d.optJSONObject("routine")?.let { listener.onRoutineCandidate(taskId, it) }
             }
             "file.request" -> listener.onFileRequest(d.optString("request_id"), d)
             "file.cancel" -> listener.onFileCancel(d.optString("request_id"))

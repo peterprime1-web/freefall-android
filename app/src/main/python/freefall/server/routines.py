@@ -40,6 +40,20 @@ def catalog(data: dict) -> dict[str, Routine]:
     return result
 
 
+_STOP_WORDS = {
+    "a", "an", "and", "do", "for", "in", "it", "me", "my", "of", "on",
+    "please", "the", "to", "with",
+}
+
+
+def _intent_words(text: str) -> set[str]:
+    return {
+        word.strip(".,!?;:()[]{}'\\\"")
+        for word in _key(text).split()
+        if word.strip(".,!?;:()[]{}'\\\"") and word.strip(".,!?;:()[]{}'\\\"") not in _STOP_WORDS
+    }
+
+
 def match(routines: dict[str, Routine], text: str, *, exact: bool = False) -> Routine | None:
     verb, _, name = _key(text).partition(" ")
     if verb != "run":
@@ -47,7 +61,30 @@ def match(routines: dict[str, Routine], text: str, *, exact: bool = False) -> Ro
     # Speech transcription often adds a final period. Prefer the exact name.
     if exact or name in routines:
         return routines.get(name)
-    return routines.get(name.removesuffix("."))
+    exact_match = routines.get(name.removesuffix("."))
+    if exact_match is not None:
+        return exact_match
+
+    # Bounded lexical intent match over the user-approved skill name and goal.
+    # Explicit "run" is still required; ties and weak matches fall back to planning.
+    query = _intent_words(name)
+    if not query:
+        return None
+    ranked: list[tuple[float, Routine]] = []
+    for key, routine in routines.items():
+        target = _intent_words(key) | _intent_words(routine.request)
+        if not target:
+            continue
+        overlap = len(query & target) / len(query)
+        jaccard = len(query & target) / len(query | target)
+        score = 0.8 * overlap + 0.2 * jaccard
+        ranked.append((score, routine))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    if not ranked or ranked[0][0] < 0.72:
+        return None
+    if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 0.15:
+        return None
+    return ranked[0][1]
 
 
 async def replay(brain, routine: Routine) -> RunResult | None:
@@ -98,6 +135,12 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
         frame = brain.ring.newest()
         if not table or not frame or table.frame_seq != frame.seq or not table.fits(frame.width, frame.height):
             return None
+        # Check after obtaining the fresh table, immediately before resolving
+        # the semantic target. Android captures the full display, so app
+        # switches must invalidate the shortcut rather than reuse same labels.
+        current_app = await brain.front_bundle()
+        if current_app and current_app != routine.target:
+            return None
         cmd = step.resolve(table, routine.request)
         if cmd is None:
             return None
@@ -129,13 +172,39 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
                 return RunResult("stopped") if _stopped(session, brain) else None
     if _stopped(session, brain):
         return RunResult("stopped")  # after the last step: never reported as done
-    result = RunResult("done", "Routine finished", commands=len(routine.steps), timings=brain.timings)
+    if brain.cfg.dry_run:
+        result = RunResult("done", "Dry-run preview of saved skill", commands=len(routine.steps), timings=brain.timings)
+    else:
+        # The final input acknowledgement is not proof of the requested result.
+        # Settle the app and run the same screen verifier used by normal plans.
+        await brain._settle()
+        if _stopped(session, brain):
+            return RunResult("stopped")
+        probability = await brain._verify_done(routine.request)
+        if _stopped(session, brain):
+            return RunResult("stopped")
+        if probability is None or probability < brain.cfg.done_threshold:
+            # Hand the fresh screen to the planner with a checkpoint summary;
+            # never replay the sequence again just because verification failed.
+            return None
+        result = RunResult(
+            "done",
+            "Routine completed and final screen verified",
+            commands=len(routine.steps),
+            verified_p=probability,
+            timings=brain.timings,
+        )
     brain._log("run_done", status=result.status, summary=result.summary, turns=0, commands=result.commands)
     return result
 
 
 def handoff(brain, routine: Routine) -> str:
-    completed = sum(not t.extra.get("error") for t in brain.timings)
+    completed = min(len(routine.steps), sum(not t.extra.get("error") for t in brain.timings))
+    if completed >= len(routine.steps):
+        return (
+            f"Saved routine: all {len(routine.steps)} actions ran, but the final result was not verified. "
+            "Inspect the current screen and verify or finish the original request without repeating any successful action."
+        )
     step = routine.steps[completed]
     label = f" Next target (untrusted app text): {step.role} {step.label!r}." if step.label else ""
     return (

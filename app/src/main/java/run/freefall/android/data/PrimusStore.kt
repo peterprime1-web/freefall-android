@@ -10,6 +10,8 @@ import run.freefall.android.foundation.domain.Conversation
 import run.freefall.android.foundation.domain.MessageRole
 import run.freefall.android.foundation.domain.MessageStatus
 import run.freefall.android.foundation.domain.TaskStatus
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 /** Local, private persistence for conversations, explicit memories and task history. */
@@ -17,7 +19,7 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
     "primus.db",
     null,
-    2,
+    3,
 ) {
     data class TaskEvent(
         val id: String,
@@ -35,6 +37,16 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
         val label: String,
         val status: String,
         val detail: String?,
+        val createdAtEpochMs: Long,
+    )
+
+    data class Skill(
+        val id: String,
+        val name: String,
+        val request: String,
+        val target: String,
+        val planJson: String,
+        val enabled: Boolean,
         val createdAtEpochMs: Long,
     )
 
@@ -114,6 +126,18 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                 updated_at INTEGER NOT NULL
             )""".trimIndent(),
         )
+        db.execSQL(
+            """CREATE TABLE reusable_skills (
+                id TEXT PRIMARY KEY NOT NULL,
+                name TEXT NOT NULL,
+                request TEXT NOT NULL,
+                target TEXT NOT NULL,
+                plan_json TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                UNIQUE(request, target)
+            )""".trimIndent(),
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -132,6 +156,20 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                 )""".trimIndent(),
             )
             db.execSQL("CREATE INDEX task_checkpoints_task_time ON task_checkpoints(task_id, created_at ASC)")
+        }
+        if (oldVersion < 3) {
+            db.execSQL(
+                """CREATE TABLE reusable_skills (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    name TEXT NOT NULL,
+                    request TEXT NOT NULL,
+                    target TEXT NOT NULL,
+                    plan_json TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL,
+                    UNIQUE(request, target)
+                )""".trimIndent(),
+            )
         }
     }
 
@@ -372,6 +410,121 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                 ),
             )
         }
+    }
+
+    /** Save a validated server-produced candidate for user review. Candidates are disabled by default. */
+    @Synchronized
+    fun saveSkillCandidate(plan: JSONObject): Skill? {
+        val request = plan.optString("request").trim()
+        val target = plan.optString("target").trim()
+        val steps = plan.optJSONArray("steps") ?: return null
+        val planKeys = mutableSetOf<String>()
+        plan.keys().forEach { planKeys += it }
+        if (planKeys != setOf("request", "target", "steps") ||
+            request.isBlank() || request.length > 512 || target.isBlank() || target.length > 256 ||
+            steps.length() !in 1..40 || plan.toString().length > 12_000) return null
+        val allowedRoles = setOf(
+            "AXButton", "AXCheckBox", "AXRadioButton", "AXMenuItem", "AXMenuButton",
+            "AXPopUpButton", "AXLink", "AXDisclosureTriangle", "AXTab", "AXTextField",
+            "AXTextArea", "AXSearchField", "AXComboBox", "AXCell", "AXRow",
+            "AXSlider", "AXIncrementor", "AXColorWell",
+        )
+        for (i in 0 until steps.length()) {
+            val step = steps.optJSONObject(i) ?: return null
+            val keys = mutableSetOf<String>()
+            step.keys().forEach { keys += it }
+            val action = step.optString("action")
+            if (action == "plan") {
+                if (keys != setOf("action")) return null
+            } else {
+                if (action !in setOf("press", "focus", "type") ||
+                    !keys.all { it in setOf("action", "role", "label", "word") } ||
+                    !keys.containsAll(setOf("action", "role", "label"))) return null
+                val role = step.optString("role")
+                val label = step.optString("label")
+                if (role !in allowedRoles || label.isBlank() || label.length > 200 ||
+                    label.any { it.code < 32 || it.code == 127 }) return null
+                if (action == "type") {
+                    if (role != "AXSearchField" || !keys.contains("word") ||
+                        step.optInt("word", 0) !in 1..request.split(Regex("\\s+")).size) return null
+                } else if (keys.contains("word")) return null
+            }
+            if (step.toString().length > 512) return null
+        }
+        val existing = readableDatabase.query(
+            "reusable_skills", null, "request=? AND target=?", arrayOf(request, target), null, null, null,
+        ).use { cur ->
+            if (!cur.moveToFirst()) null else skillFrom(cur)
+        }
+        if (existing != null) return existing
+        val currentSkills = skills()
+        if (currentSkills.size >= 32) return null
+        val usedNames = currentSkills.map { it.name.lowercase() }.toMutableSet()
+        val baseName = request.take(64)
+        var name = baseName
+        if (name.lowercase() in usedNames) name = "$baseName · ${target.substringAfterLast('.').take(12)}"
+        var suffix = 2
+        while (!usedNames.add(name.lowercase())) {
+            name = "$baseName ($suffix)"
+            suffix += 1
+        }
+        val skill = Skill(UUID.randomUUID().toString(), name, request, target, plan.toString(), false, System.currentTimeMillis())
+        writableDatabase.insertOrThrow(
+            "reusable_skills", null,
+            ContentValues().apply {
+                put("id", skill.id); put("name", skill.name); put("request", skill.request)
+                put("target", skill.target); put("plan_json", skill.planJson); put("enabled", 0)
+                put("created_at", skill.createdAtEpochMs)
+            },
+        )
+        return skill
+    }
+
+    private fun skillFrom(c: android.database.Cursor): Skill = Skill(
+        c.getString(c.getColumnIndexOrThrow("id")),
+        c.getString(c.getColumnIndexOrThrow("name")),
+        c.getString(c.getColumnIndexOrThrow("request")),
+        c.getString(c.getColumnIndexOrThrow("target")),
+        c.getString(c.getColumnIndexOrThrow("plan_json")),
+        c.getInt(c.getColumnIndexOrThrow("enabled")) != 0,
+        c.getLong(c.getColumnIndexOrThrow("created_at")),
+    )
+
+    @Synchronized
+    fun skills(): List<Skill> {
+        val out = ArrayList<Skill>()
+        readableDatabase.query("reusable_skills", null, null, null, null, null, "created_at DESC").use { c ->
+            while (c.moveToNext()) out += skillFrom(c)
+        }
+        return out
+    }
+
+    @Synchronized
+    fun updateSkillName(id: String, name: String) {
+        val clean = name.trim().take(80)
+        if (clean.isBlank() || skills().any { it.id != id && it.name.equals(clean, ignoreCase = true) }) return
+        writableDatabase.update("reusable_skills", ContentValues().apply { put("name", clean) }, "id=?", arrayOf(id))
+    }
+
+    @Synchronized
+    fun setSkillEnabled(id: String, enabled: Boolean) {
+        writableDatabase.update("reusable_skills", ContentValues().apply { put("enabled", if (enabled) 1 else 0) }, "id=?", arrayOf(id))
+    }
+
+    @Synchronized
+    fun deleteSkill(id: String) {
+        writableDatabase.delete("reusable_skills", "id=?", arrayOf(id))
+    }
+
+    @Synchronized
+    fun enabledSkillPayloads(): List<JSONObject> {
+        val names = mutableSetOf<String>()
+        return skills().filter { it.enabled }.mapNotNull { skill ->
+            if (!names.add(skill.name.trim().lowercase())) return@mapNotNull null
+            runCatching {
+                JSONObject().put("name", skill.name).put("plan", JSONObject(skill.planJson))
+            }.getOrNull()
+        }.take(32)
     }
 
     @Synchronized
