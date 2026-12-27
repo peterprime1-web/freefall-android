@@ -1197,7 +1197,7 @@ class Session:
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
-        if not routine and user and "routines" in self.capabilities and not b.cfg.guide:
+        if not routine and user and "routine.record" in self.capabilities and not b.cfg.guide:
             record_target = self.target_app if self.private_capture else (
                 self.state.get("frontmost_bundle") if self.platform == "android" else None
             )
