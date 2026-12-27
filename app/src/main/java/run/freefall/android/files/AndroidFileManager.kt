@@ -228,6 +228,32 @@ object AndroidFileManager {
             else -> "text/plain"
         }
         return when (operation) {
+            "undo" -> {
+                checkNotCancelled()
+                val record = FileOperationJournal.latestUndo(context, treeUri.toString())
+                    ?: error("There is no recent reversible file operation to undo in this approved folder.")
+                val undoOp = record.getString("undo_operation")
+                val undoPath = record.getString("undo_path")
+                val undoDestination = record.optString("undo_destination", "")
+                val (uri, parent) = item(undoPath)
+                checkNotCancelled()
+                when (undoOp) {
+                    "delete" -> require(delete(resolver, uri)) { "The provider refused to undo this operation." }
+                    "rename" -> {
+                        val newName = validateName(undoDestination)
+                        require(rename(resolver, uri, newName) != null) { "The provider refused to restore the previous name." }
+                    }
+                    "move" -> {
+                        val target = directory(undoDestination)
+                        requireNotNull(DocumentsContract.moveDocument(resolver, uri, parent, target)) {
+                            "The provider refused to move the item back."
+                        }
+                    }
+                    else -> error("This operation cannot be undone.")
+                }
+                FileOperationJournal.markUndone(context, record.getString("id"))
+                "Undid the most recent reversible file operation: " + record.optString("operation") + " " + record.optString("path")
+            }
             "duplicates" -> {
                 checkNotCancelled()
                 val rootDir = directory(path)
@@ -327,6 +353,7 @@ object AndroidFileManager {
                 }
                 checkNotCancelled()
                 createTextFile(context, resolver, parent, parts.last(), content, mimeFor(parts.last()), shouldCancel)
+                FileOperationJournal.record(context, treeUri.toString(), "create", path, undoOperation = "delete", undoPath = path)
                 "Created $path"
             }
             "mkdir" -> {
@@ -338,6 +365,7 @@ object AndroidFileManager {
                 }
                 checkNotCancelled()
                 createFolder(resolver, parent, parts.last())
+                FileOperationJournal.record(context, treeUri.toString(), "mkdir", path, undoOperation = "delete", undoPath = path)
                 "Created folder $path"
             }
             "rename" -> {
@@ -347,6 +375,9 @@ object AndroidFileManager {
                 require('/' !in destination && !destination.contains(92.toChar())) { "Rename accepts a name, not a path." }
                 checkNotCancelled()
                 rename(resolver, uri, newName)
+                val parentPath = path.substringBeforeLast("/", "")
+                val renamedPath = if (parentPath.isEmpty()) newName else "$parentPath/$newName"
+                FileOperationJournal.record(context, treeUri.toString(), "rename", path, newName, "rename", renamedPath, path.substringAfterLast("/"))
                 "Renamed $path to $newName"
             }
             "delete" -> {
@@ -354,6 +385,7 @@ object AndroidFileManager {
                 val (uri, _) = item(path)
                 checkNotCancelled()
                 require(delete(resolver, uri)) { "The storage provider refused to delete $path." }
+                FileOperationJournal.record(context, treeUri.toString(), "delete", path)
                 "Deleted $path. The provider may have permanently removed it; recovery is not guaranteed."
             }
             "move", "copy" -> {
@@ -374,6 +406,14 @@ object AndroidFileManager {
                     DocumentsContract.copyDocument(resolver, source, target)
                 }
                 requireNotNull(result) { "This storage provider does not support $operation for this item." }
+                val leaf = path.substringAfterLast("/")
+                val newPath = if (destination.isEmpty()) leaf else "$destination/$leaf"
+                val oldParent = path.substringBeforeLast("/", "")
+                if (operation == "move") {
+                    FileOperationJournal.record(context, treeUri.toString(), "move", path, destination, "move", newPath, oldParent)
+                } else {
+                    FileOperationJournal.record(context, treeUri.toString(), "copy", path, destination, "delete", newPath)
+                }
                 "${if (operation == "move") "Moved" else "Copied"} $path into $destination"
             }
             else -> error("Unsupported file operation.")
