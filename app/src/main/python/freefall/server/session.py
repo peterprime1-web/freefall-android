@@ -860,6 +860,14 @@ class Session:
                     if not self.consent and self.mode == "drive":
                         await self.stop()
                         self.mode = "dry-run"
+            case "file.result":
+                request_id = d.get("request_id")
+                if isinstance(request_id, str) and len(request_id) <= 80:
+                    self.resolve(request_id, {
+                        "ok": d.get("ok") is True,
+                        "output": d.get("output", ""),
+                        "error": d.get("error", ""),
+                    })
             case "computer.command.results":
                 for r in d["results"]:
                     # A result without a command id answers nothing this
