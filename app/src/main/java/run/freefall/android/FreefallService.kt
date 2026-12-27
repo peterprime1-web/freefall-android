@@ -668,6 +668,24 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     // ------------------------------------------------------------ activity / overlay API
 
+    /** Cancels the current planner task while keeping Primus and its session running. */
+    fun stopCurrentTask(): Boolean {
+        val taskId = activeTaskId
+        val c = client
+        if (!running || taskId.isBlank() || c == null || c.closed) return false
+        dropPending("user-input", "bad_command: task cancelled by the user")
+        c.sendTaskStop()
+        store.recordTaskCheckpoint(
+            taskId = taskId,
+            sourceKey = "user-stop:${System.currentTimeMillis()}",
+            kind = "control",
+            label = "Stop requested by user",
+            status = "requested",
+        )
+        AgentBus.log("Stop requested for task $taskId")
+        return true
+    }
+
     fun sendText(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
@@ -1415,6 +1433,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 }
             }
             "done", "stopped" -> {
+                if (taskId == activeTaskId) activeTaskId = ""
                 // Speak the outcome unless the brain already gave a say reply for this task.
                 if (taskId != lastResultTaskId) {
                     lastResultTaskId = taskId
