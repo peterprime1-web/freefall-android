@@ -21,6 +21,14 @@ class ReusableRoutineTests(unittest.TestCase):
         self.assertIsNone(match(routines, "delete Search weather"))
         self.assertIsNone(match(routines, "run unknown"))
 
+    def test_explicit_run_uses_bounded_intent_match_and_rejects_ambiguity(self):
+        routines = catalog({"routines": [
+            {"name": "Search weather", "plan": plan(request="search for weather")},
+            {"name": "Weather forecast", "plan": plan(request="check weather forecast")},
+        ]})
+        self.assertEqual(match(routines, "run weather search").request, "search for weather")
+        self.assertIsNone(match(routines, "run weather"))
+
     def test_catalog_rejects_duplicate_names_and_extra_fields(self):
         with self.assertRaises(RoutineError):
             catalog({"routines": [
