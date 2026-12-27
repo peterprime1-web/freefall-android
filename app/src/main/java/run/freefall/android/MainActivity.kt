@@ -1026,6 +1026,10 @@ class MainActivity : Activity(), AgentBus.Listener {
                 showFileActions(entry, tree, directory, ancestors)
             }
         }
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            visibleEntries.getOrNull(position)?.let { showFileActions(it, tree, directory, ancestors) }
+            true
+        }
         val revoke = action("Revoke folder access", Color.parseColor("#FCEDEA"), Color.parseColor("#A33E32"), Color.parseColor("#E8C9C3"))
         layout.addView(revoke, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(40)).apply {
             topMargin = d(6)
@@ -1054,10 +1058,10 @@ class MainActivity : Activity(), AgentBus.Listener {
     }
 
     private fun showFileActions(entry: AndroidFileManager.Entry, tree: Uri, directory: Uri, ancestors: List<Uri>) {
-        val actions = if (AndroidFileManager.isPreviewableText(entry)) {
-            arrayOf("Preview", "Open with another app", "Rename", "Delete")
-        } else {
-            arrayOf("Open with another app", "Rename", "Delete")
+        val actions = when {
+            entry.isDirectory -> arrayOf("Rename", "Delete")
+            AndroidFileManager.isPreviewableText(entry) -> arrayOf("Preview", "Open with another app", "Rename", "Delete")
+            else -> arrayOf("Open with another app", "Rename", "Delete")
         }
         android.app.AlertDialog.Builder(this)
             .setTitle(entry.name)
