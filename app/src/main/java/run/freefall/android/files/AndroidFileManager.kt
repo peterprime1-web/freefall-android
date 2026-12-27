@@ -4,6 +4,8 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 /** SAF-only file operations. Every URI comes from a folder explicitly selected by the user. */
