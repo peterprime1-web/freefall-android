@@ -1145,12 +1145,18 @@ class Session:
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
         routine = None
+        routine_target = self.target_app
+        if self.platform == "android":
+            routine_target = self.state.get("frontmost_bundle") or routine_target
         if user and key is None and provider is None:
             routine = routines.match(self.routines, text)
             if routine and (
-                not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide"
+                not routine_target
+                or routine.target != routine_target
+                or (not self.private_capture and self.platform != "android")
+                or (mode or self.mode) == "guide"
             ):
-                raise ValueError("share the routine's target app in an acting mode or dry-run")
+                raise ValueError("open the skill's target app and use an acting mode or dry-run")
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
@@ -1191,8 +1197,12 @@ class Session:
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
-        if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
-            b.recording = Recording(t.title, self.target_app)
+        if not routine and user and "routines" in self.capabilities and not b.cfg.guide:
+            record_target = self.target_app if self.private_capture else (
+                self.state.get("frontmost_bundle") if self.platform == "android" else None
+            )
+            if record_target:
+                b.recording = Recording(t.title, record_target)
         self.job = asyncio.create_task(self.plan(b, t, routine))
         return self.describe(t)
 
