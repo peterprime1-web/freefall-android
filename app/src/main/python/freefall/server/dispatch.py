@@ -515,6 +515,17 @@ class SessionBrain(Brain):
             return await Brain._dispatch(self, cmd, timing, frame, assessment, plan)
         if cmd.verb == "file":
             return await self._file_tool(cmd, timing, assessment)
+        if cmd.verb == "done" and "file" in self._turn_verbs:
+            if assessment is not None:
+                assessment.cancel()
+            self.feedback.append(
+                "The done command was deferred because a file tool ran this turn. Review the file tool result in the next turn, then finish only after verifying it."
+            )
+            timing.dispatched_t = self.clock.now()
+            timing.extra["verdict"] = "deny"
+            timing.extra["file_tool_done_deferred"] = True
+            self._finish_timing(timing)
+            return
         s = self.executor.s
         if (self.interrupted.is_set() or self.killswitch.stopped) and not self._releasing:
             self._not_run(cmd)
@@ -595,9 +606,17 @@ class SessionBrain(Brain):
         s = self.executor.s
         if assessment is not None:
             assessment.cancel()
-        self._turn_verbs.add("file")
         self._showed = True
         try:
+            if "file" in self._turn_verbs:
+                self.feedback.append(
+                    "Only one file tool may run per planner turn. The later file command was skipped; use the next turn after reviewing the previous result."
+                )
+                self.confirmed.append("file tool skipped (one per turn)")
+                timing.extra["file_tool"] = "one_per_turn"
+                timing.extra["verdict"] = "deny"
+                return
+            self._turn_verbs.add("file")
             if self.interrupted.is_set() or self.killswitch.stopped:
                 timing.extra["file_tool"] = "stopped"
                 timing.extra["verdict"] = "deny"
