@@ -677,10 +677,19 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         }
         clearPause()
         stopped = false
-        val savedMemories = store.memories().map { it.content }.take(30)
+        val promptWords = Regex("[a-z0-9]{3,}").findAll(t.lowercase()).map { it.value }.toSet()
+        val savedMemories = store.memories()
+            .map { memory ->
+                val words = Regex("[a-z0-9]{3,}").findAll(memory.content.lowercase()).map { it.value }.toSet()
+                memory.content to words.intersect(promptWords).size
+            }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+            .take(8)
+            .map { it.first }
         val request = if (savedMemories.isEmpty()) t else buildString {
             append(t)
-            append("\\n\\nUser-approved memory (use only when relevant):")
+            append("\\n\\nRelevant user-approved memory (use only when relevant):")
             savedMemories.forEach { append("\\n- "); append(it) }
         }
         c.sendTextRequest(request)
