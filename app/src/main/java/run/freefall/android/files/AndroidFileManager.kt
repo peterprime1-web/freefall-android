@@ -4,8 +4,6 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 /** SAF-only file operations. Every URI comes from a folder explicitly selected by the user. */
@@ -180,33 +178,33 @@ object AndroidFileManager {
             "list" -> {
                 val dir = directory(path)
                 val children = listChildren(resolver, treeUri, dir).filterNot { it.name.startsWith(".") }
-                val rows = JSONArray()
-                children.take(100).forEach { entry ->
-                    rows.put(JSONObject()
-                        .put("name", entry.name)
-                        .put("type", if (entry.isDirectory) "folder" else "file")
-                        .put("size_bytes", entry.size ?: JSONObject.NULL))
+                val lines = children.take(50).map { entry ->
+                    (if (entry.isDirectory) "Folder: " else "File: ") + entry.name +
+                        (if (entry.size != null && !entry.isDirectory) " (" + android.text.format.Formatter.formatFileSize(android.app.Application(), entry.size) + ")" else "")
                 }
-                JSONObject().put("items", rows).put("truncated", children.size > 100).toString()
+                (lines.joinToString("\n") + if (children.size > 50) "\n[More items omitted; narrow the folder or search by name.]" else "")
+                    .ifBlank { "This folder is empty." }.take(10_000)
             }
             "search" -> {
                 require(query.isNotBlank() && query.length <= 120) { "Enter a short file-name search." }
-                val matches = JSONArray()
+                val matches = ArrayList<String>()
                 var visited = 0
                 fun walk(dir: Uri, prefix: String, depth: Int) {
-                    if (depth > 4 || visited >= 300 || matches.length() >= 80) return
+                    if (depth > 4 || visited >= 300 || matches.size >= 15) return
                     for (entry in listChildren(resolver, treeUri, dir).filterNot { it.name.startsWith(".") }) {
                         visited++
                         val relative = if (prefix.isEmpty()) entry.name else "$prefix/${entry.name}"
                         if (entry.name.contains(query, ignoreCase = true)) {
-                            matches.put(JSONObject().put("path", relative).put("type", if (entry.isDirectory) "folder" else "file"))
+                            matches += (if (entry.isDirectory) "Folder: " else "File: ") + relative
                         }
                         if (entry.isDirectory && visited < 300) walk(entry.uri, relative, depth + 1)
-                        if (visited >= 300 || matches.length() >= 80) break
+                        if (visited >= 300 || matches.size >= 15) break
                     }
                 }
                 walk(root, "", 0)
-                JSONObject().put("matches", matches).put("truncated", visited >= 300 || matches.length() >= 80).toString()
+                (matches.joinToString("\n") +
+                    if (visited >= 300 || matches.size >= 15) "\n[Search result limit reached.]" else "")
+                    .ifBlank { "No matching file or folder names found." }.take(10_000)
             }
             "read" -> {
                 val (uri, _) = item(path)
@@ -216,7 +214,7 @@ object AndroidFileManager {
                 readText(resolver, uri, maxBytes = 64 * 1024).take(48 * 1024)
             }
             "create" -> {
-                require(content.length <= 32 * 1024) { "File content is limited to 32 KB." }
+                require(content.toByteArray(Charsets.UTF_8).size <= 32 * 1024) { "File content is limited to 32 KB." }
                 val parts = segments(path)
                 val parent = directory(parts.dropLast(1).joinToString("/"))
                 require(listChildren(resolver, treeUri, parent).none { it.name == parts.last() }) {
