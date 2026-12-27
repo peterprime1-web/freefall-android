@@ -2,6 +2,7 @@ import unittest
 
 from freefall.commands import Command
 from freefall.server.routines import catalog, match
+from freefall.elements import ElementTable
 from freefall.tasks.routines import Recording, Routine, RoutineError, Step
 
 
@@ -51,6 +52,30 @@ class ReusableRoutineTests(unittest.TestCase):
         recording.acknowledge(Command("type", {"text": "private message"}, "type"))
         self.assertIsNone(recording.candidate("done"))
         self.assertFalse(recording.eligible)
+
+    def test_semantic_target_must_resolve_uniquely_and_be_enabled(self):
+        step = Step("press", "AXButton", "Search")
+        good = ElementTable("t1", 1, 100, 100, {
+            1: {"role": "AXButton", "title": "Search", "x": 1, "y": 1, "w": 20, "h": 10, "enabled": True},
+        })
+        self.assertIsNotNone(step.resolve(good, "search for weather"))
+        duplicate = ElementTable("t2", 2, 100, 100, {
+            1: {"role": "AXButton", "title": "Search", "x": 1, "y": 1, "w": 20, "h": 10, "enabled": True},
+            2: {"role": "AXButton", "title": "Search", "x": 30, "y": 1, "w": 20, "h": 10, "enabled": True},
+        })
+        self.assertIsNone(step.resolve(duplicate, "search for weather"))
+        disabled = ElementTable("t3", 3, 100, 100, {
+            1: {"role": "AXButton", "title": "Search", "x": 1, "y": 1, "w": 20, "h": 10, "enabled": False},
+        })
+        self.assertIsNone(step.resolve(disabled, "search for weather"))
+
+    def test_truncated_table_and_plan_steps_never_replay(self):
+        step = Step("press", "AXButton", "Search")
+        table = ElementTable("t1", 1, 100, 100, {
+            1: {"role": "AXButton", "title": "Search", "x": 1, "y": 1, "w": 20, "h": 10, "enabled": True},
+        }, truncated=True)
+        self.assertIsNone(step.resolve(table, "search for weather"))
+        self.assertIsNone(Step("plan").resolve(table, "search for weather"))
 
     def test_payload_contains_only_semantic_steps(self):
         routine = Routine.read(plan())
