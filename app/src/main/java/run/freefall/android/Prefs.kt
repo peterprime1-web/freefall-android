@@ -38,6 +38,10 @@ class Prefs(context: Context) {
         }
     }
 
+    var activeConversationId: String
+        get() = sp.getString("active_conversation_id", "") ?: ""
+        set(v) = sp.edit().putString("active_conversation_id", v).apply()
+
     var brainUrl: String
         get() = sp.getString("brain_url", DEFAULT_URL) ?: DEFAULT_URL
         set(v) = sp.edit().putString("brain_url", v.trim()).apply()
