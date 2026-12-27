@@ -822,7 +822,7 @@ class MainActivity : Activity(), AgentBus.Listener {
 
     private fun screenLog(): View = screen {
         addView(card {
-            addView(textView("Task history · tap a task for its timeline", 13f, TEXT, bold = true))
+            addView(textView("Task history · tap a task for its progress, actions and status history", 13f, TEXT, bold = true))
             taskHistoryText = textView("Tasks created by Primus will appear here.", 12f, MUTED).apply {
                 setPadding(0, d(8), 0, d(8))
                 setOnClickListener { showTaskHistory() }
@@ -1360,13 +1360,30 @@ class MainActivity : Activity(), AgentBus.Listener {
             .setItems(tasks.map { it.goal }.toTypedArray()) { _, which ->
                 val task = tasks[which]
                 val events = store.taskEvents(task.id)
-                val details = events.joinToString("\n\n") {
-                    it.status.name.lowercase().replace('_', ' ') + " · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.createdAtEpochMs)) +
-                        (it.summary?.takeIf { s -> s.isNotBlank() }?.let { s -> "\n" + s } ?: "")
+                val checkpoints = store.taskCheckpoints(task.id)
+                val formatter = java.text.DateFormat.getDateTimeInstance()
+                val progress = checkpoints.joinToString("\n\n") { step ->
+                    val time = formatter.format(java.util.Date(step.createdAtEpochMs))
+                    val state = step.status.replace('_', ' ')
+                    buildString {
+                        append("• ").append(step.label).append("  [").append(state).append("]")
+                        append("\n").append(time)
+                        step.detail?.takeIf { it.isNotBlank() }?.let { append("\n").append(it) }
+                    }
+                }
+                val timeline = events.joinToString("\n\n") {
+                    it.status.name.lowercase().replace('_', ' ') + " · " + formatter.format(java.util.Date(it.createdAtEpochMs)) +
+                        (it.summary?.takeIf { value -> value.isNotBlank() }?.let { value -> "\n" + value } ?: "")
+                }
+                val details = buildString {
+                    append("Status: ").append(task.status.name.lowercase().replace('_', ' '))
+                    task.resultSummary?.takeIf { it.isNotBlank() }?.let { append("\n\n").append(it) }
+                    if (progress.isNotBlank()) append("\n\nProgress and actions\n").append(progress)
+                    if (timeline.isNotBlank()) append("\n\nStatus history\n").append(timeline)
                 }
                 android.app.AlertDialog.Builder(this)
                     .setTitle(task.goal)
-                    .setMessage(details.ifBlank { task.resultSummary ?: task.status.name })
+                    .setMessage(details.ifBlank { "No execution details recorded yet." })
                     .setPositiveButton("Close", null)
                     .show()
             }
