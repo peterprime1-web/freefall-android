@@ -97,6 +97,7 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var sessionHint: TextView
     private lateinit var voiceKeyHint: TextView
     private lateinit var taskList: LinearLayout
+    private lateinit var skillList: LinearLayout
     private var startRequested = false
     private var pendingSend = false
     private lateinit var fileAccessStatus: TextView
@@ -221,6 +222,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         renderSessionHint()
         renderTemporaryApproval()
         renderConversation()
+        renderSkills()
     }
 
     override fun onPause() {
@@ -994,6 +996,15 @@ class MainActivity : Activity(), AgentBus.Listener {
                     toast(if (stopped) "Stop requested" else "No active task to stop")
                 }
             }, fill())
+        })
+        addView(card {
+            addView(sectionTitle("Reusable skills"))
+            addView(textView("Skills are saved only after a completed eligible workflow. New candidates are disabled until you review and enable them.", 12f, MUTED))
+            skillList = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            addView(skillList)
+            addView(action("Refresh skills", ACCENT_SOFT, ACCENT).apply {
+                setOnClickListener { renderSkills(); FreefallService.instance?.refreshRoutines() }
+            }, fill(8))
         })
         addView(card {
             addView(sectionTitle("Memory"))
@@ -2007,6 +2018,88 @@ class MainActivity : Activity(), AgentBus.Listener {
             .show()
     }
 
+    private fun renderSkills() {
+        if (!::skillList.isInitialized || !::store.isInitialized) return
+        skillList.removeAllViews()
+        val skills = store.skills()
+        if (skills.isEmpty()) {
+            skillList.addView(textView("No saved skills yet. Complete a supported workflow and review its candidate here.", 13f, MUTED))
+            return
+        }
+        skills.forEach { skill ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, d(10), 0, d(10))
+            }
+            row.addView(textView(skill.name, 14f, TEXT, bold = true))
+            row.addView(textView("${skill.target} · ${if (skill.enabled) "Enabled" else "Disabled — review required"}", 12f, if (skill.enabled) OK_GREEN else WARN))
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(action("Review", CHIP, TEXT, BORDER).apply {
+                setOnClickListener { showSkillDetails(skill.id) }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(6) })
+            actions.addView(action(if (skill.enabled) "Disable" else "Enable", if (skill.enabled) DANGER_SOFT else ACCENT_SOFT, if (skill.enabled) DANGER else ACCENT).apply {
+                setOnClickListener {
+                    store.setSkillEnabled(skill.id, !skill.enabled)
+                    FreefallService.instance?.refreshRoutines()
+                    renderSkills()
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(6) })
+            actions.addView(action("Delete", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+                setOnClickListener {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Delete saved skill?")
+                        .setMessage("This removes the reusable workflow from this device. It does not affect task history.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ ->
+                            store.deleteSkill(skill.id)
+                            FreefallService.instance?.refreshRoutines()
+                            renderSkills()
+                        }.show()
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(actions)
+            skillList.addView(row)
+            skillList.addView(divider())
+        }
+    }
+
+    private fun showSkillDetails(id: String) {
+        val skill = store.skills().firstOrNull { it.id == id } ?: return
+        val steps = runCatching { org.json.JSONObject(skill.planJson).getJSONArray("steps") }.getOrNull()
+        val stepText = if (steps == null) "No readable steps." else buildString {
+            for (i in 0 until steps.length()) {
+                val step = steps.optJSONObject(i) ?: continue
+                append(i + 1).append(". ").append(step.optString("action"))
+                step.optString("role").takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                step.optString("label").takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                append("\n")
+            }
+        }
+        val details = "Original goal: ${skill.request}\nTarget app: ${skill.target}\n\nRecorded semantic steps:\n$stepText\nThis skill is only a shortcut candidate. Primus re-resolves each target on the current screen and runs every action through the normal safety and approval checks."
+        android.app.AlertDialog.Builder(this)
+            .setTitle(skill.name)
+            .setMessage(details)
+            .setPositiveButton(if (skill.enabled) "Disable" else "Enable") { _, _ ->
+                store.setSkillEnabled(skill.id, !skill.enabled)
+                FreefallService.instance?.refreshRoutines()
+                renderSkills()
+            }
+            .setNeutralButton("Rename") { _, _ ->
+                val field = EditText(this).apply { setText(skill.name); inputType = InputType.TYPE_CLASS_TEXT }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Rename skill")
+                    .setView(field)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Save") { _, _ ->
+                        store.updateSkillName(skill.id, field.text.toString())
+                        FreefallService.instance?.refreshRoutines()
+                        renderSkills()
+                    }.show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     private fun renderTaskHistory() {
         if (!::taskList.isInitialized) return
         val tasks = store.tasks()
@@ -2105,5 +2198,6 @@ class MainActivity : Activity(), AgentBus.Listener {
         logText.text = logBuffer
         if (line.contains("说：") || line == "Voice transcript saved to conversation") renderConversation()
         if (line.contains("任务 ") || line.contains("Stop requested for task")) renderTaskHistory()
+        if (line.contains("reusable skill")) renderSkills()
     }
 }
