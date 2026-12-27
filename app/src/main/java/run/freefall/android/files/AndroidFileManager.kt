@@ -298,6 +298,7 @@ object AndroidFileManager {
                     val result = runCatching { DocumentsContract.moveDocument(resolver, entry.uri, dir, folder) }.getOrNull()
                     if (result != null) moved++ else { skipped++; if (reasons.size < 4) reasons.add(entry.name) }
                 }
+                FileOperationJournal.record(context, treeUri.toString(), "organize", path)
                 "Organised $moved of ${files.size} files into type folders; skipped $skipped. No file contents were changed." +
                     if (reasons.isNotEmpty()) "\nProvider did not move: " + reasons.joinToString(", ") else ""
             }
