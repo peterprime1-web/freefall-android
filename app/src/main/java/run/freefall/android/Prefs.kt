@@ -42,6 +42,11 @@ class Prefs(context: Context) {
         get() = sp.getString("active_conversation_id", "") ?: ""
         set(v) = sp.edit().putString("active_conversation_id", v).apply()
 
+    /** Persisted SAF tree grant chosen explicitly by the user. */
+    var fileTreeUri: String
+        get() = sp.getString("file_tree_uri", "") ?: ""
+        set(v) = sp.edit().putString("file_tree_uri", v).apply()
+
     var brainUrl: String
         get() = sp.getString("brain_url", DEFAULT_URL) ?: DEFAULT_URL
         set(v) = sp.edit().putString("brain_url", v.trim()).apply()
