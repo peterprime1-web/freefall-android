@@ -78,6 +78,7 @@ interface BrainListener {
     fun onTask(taskId: String, state: String, title: String, notes: List<String>) {}
     fun onCommands(cmds: List<WireCommand>) {}
     fun onFileRequest(requestId: String, request: JSONObject) {}
+    fun onFileCancel(requestId: String) {}
     fun onConfirmRequest(confirmId: String, summary: String, countdownS: Double) {}
     fun onSafety(cmdId: String, target: Pair<Double, Double>?, risk: Double?, outcome: String?, withdrawn: Boolean) {}
     fun onAxQuery(queryId: String?, app: String?) {}
@@ -393,6 +394,7 @@ class BrainClient(
                 listener.onTask(d.opt("task_id")?.toString() ?: "", d.optString("state", ""), d.optString("title", ""), notes)
             }
             "file.request" -> listener.onFileRequest(d.optString("request_id"), d)
+            "file.cancel" -> listener.onFileCancel(d.optString("request_id"))
             "computer.commands" -> {
                 val arr = d.optJSONArray("cmds") ?: JSONArray()
                 val cmds = ArrayList<WireCommand>()
