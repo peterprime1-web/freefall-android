@@ -126,7 +126,7 @@ object AndroidFileManager {
         fun segments(value: String, allowRoot: Boolean = false): List<String> {
             if (allowRoot && value.isEmpty()) return emptyList()
             require(value.isNotBlank() && value.length <= 512) { "A relative file path is required." }
-            require(!value.startsWith("/") && !value.startsWith("\\\\") && '\\\\' !in value && ':' !in value) {
+            require(!value.startsWith("/") && !value.contains(92.toChar()) && ':' !in value) {
                 "Only relative paths inside the approved folder are allowed."
             }
             val parts = value.split("/")
@@ -235,7 +235,7 @@ object AndroidFileManager {
             "rename" -> {
                 val (uri, _) = item(path)
                 val newName = validateName(destination)
-                require('/' !in destination && '\\\\' !in destination) { "Rename accepts a name, not a path." }
+                require('/' !in destination && !destination.contains(92.toChar())) { "Rename accepts a name, not a path." }
                 rename(resolver, uri, newName)
                 "Renamed $path to $newName"
             }
