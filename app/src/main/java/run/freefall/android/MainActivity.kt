@@ -116,6 +116,7 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var input: EditText
     private lateinit var sendBtn: TextView
     private lateinit var embeddedCheck: CheckBox
+    private lateinit var learnSkillsCheck: CheckBox
     private lateinit var providerInput: EditText
     private lateinit var deciderInput: EditText
     private lateinit var sttInput: EditText
@@ -236,6 +237,7 @@ class MainActivity : Activity(), AgentBus.Listener {
 
     private fun saveBrainSettings() {
         prefs.embeddedBrain = embeddedCheck.isChecked
+        prefs.learnSkills = learnSkillsCheck.isChecked
         prefs.provider = providerInput.text.toString()
         prefs.decider = deciderInput.text.toString()
         prefs.stt = sttInput.text.toString()
@@ -732,6 +734,9 @@ class MainActivity : Activity(), AgentBus.Listener {
                 addView(maxTurnsInput)
                 embeddedCheck = checkBox("Run the brain on this phone", prefs.embeddedBrain)
                 addView(embeddedCheck, fill())
+                learnSkillsCheck = checkBox("Learn reusable skills from successful tasks", prefs.learnSkills)
+                addView(learnSkillsCheck, fill())
+                addView(textView("When enabled, Primus may save a candidate after a task passes screen verification. Candidates stay disabled until you review and enable them. Applies when the next session starts.", 11f, MUTED))
                 addView(fieldLabel("Brain endpoint"))
                 urlInput = field(prefs.brainUrl, Prefs.DEFAULT_URL).apply {
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -999,7 +1004,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         })
         addView(card {
             addView(sectionTitle("Reusable skills"))
-            addView(textView("Skills are saved only after a completed eligible workflow. New candidates are disabled until you review and enable them. To use one, say “run [skill name]” in its target app.", 12f, MUTED))
+            addView(textView("Skill learning must be enabled in Settings. Candidates are disabled until you review and enable them. To use one, say “run [skill name]” in its target app.", 12f, MUTED))
             skillList = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
             addView(skillList)
             addView(action("Refresh skills", ACCENT_SOFT, ACCENT).apply {
