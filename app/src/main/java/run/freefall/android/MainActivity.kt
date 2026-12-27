@@ -215,7 +215,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         titles.addView(headerSub)
         header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         headerStatus = textView("Offline", 12f, MUTED, bold = true).apply {
-            background = rounded(Color.parseColor("#171C29"), 20f, BORDER)
+            background = rounded(Color.parseColor("#F1EFE9"), 20f, BORDER)
             setPadding(d(12), d(6), d(12), d(6))
         }
         header.addView(headerStatus)
@@ -237,7 +237,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         )
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#0E1119"))
+            setBackgroundColor(Color.parseColor("#F1EFE9"))
             setPadding(d(8), d(8), d(8), d(8))
         }
         navItems = TAB_TITLES.mapIndexed { i, title ->
@@ -308,11 +308,11 @@ class MainActivity : Activity(), AgentBus.Listener {
             }
             statusText = textView("Offline", 16f, MUTED, bold = true)
             statusRow.addView(statusText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            headerStatus = textView("OFFLINE", 10f, MUTED, bold = true).apply {
+            val localStatus = textView("OFFLINE", 10f, MUTED, bold = true).apply {
                 background = rounded(Color.parseColor("#F1EFE9"), 18f, BORDER)
                 setPadding(d(10), d(5), d(10), d(5))
             }
-            statusRow.addView(headerStatus)
+            statusRow.addView(localStatus)
             addView(statusRow)
             infoText = textView("Start Primus to begin a conversation.", 12f, MUTED).apply {
                 setPadding(0, d(5), 0, d(10))
@@ -761,7 +761,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             addView(exportBtn, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { bottomMargin = d(8) })
-            logText = textView("", 11f, Color.parseColor("#A9B4C6")).apply {
+            logText = textView("", 11f, Color.parseColor("#625E56")).apply {
                 typeface = Typeface.MONOSPACE
                 setLineSpacing(0f, 1.15f)
                 setTextIsSelectable(true)
@@ -846,7 +846,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         val status = textView("…", 12f, MUTED, bold = true)
         permStatus[key] = status
         col.addView(status)
-        val btn = action(btnLabel, Color.parseColor("#222838"), TEXT, BORDER).apply {
+        val btn = action(btnLabel, Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
             setOnClickListener { onClick() }
         }
         row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -1164,7 +1164,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         continuousBtn.isEnabled = state.running
         continuousBtn.text = if (state.continuous) "Continuous conversation: On · tap to turn off" else "Continuous conversation: Off · tap to turn on"
         continuousBtn.setTextColor(if (state.continuous) Color.WHITE else TEXT)
-        continuousBtn.background = rounded(if (state.continuous) ACCENT_SOFT else Color.parseColor("#1B2436"), 12f, if (state.continuous) ACCENT else BORDER)
+        continuousBtn.background = rounded(if (state.continuous) ACCENT_SOFT else Color.parseColor("#F1EFE9"), 12f, if (state.continuous) ACCENT else BORDER)
         wakeBtn.alpha = if (state.running) 1f else 0.55f
         wakeBtn.isEnabled = state.running
         wakeBtn.text = if (state.wake) "Wake word: On · say “Hey Primus”" else "Wake word: Off · say “Hey Primus” to wake"
