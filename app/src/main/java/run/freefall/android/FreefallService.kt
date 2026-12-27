@@ -507,7 +507,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                         if (ok) {
                             AgentBus.log("内置 brain 已就绪，连接 $url（模式 ${mode.wire}，能力 ${caps.joinToString(",")}）")
                             updateNotification("正在连接 $url")
-                            c.connect(mode, consent, confirmations = attached && prefs.confirmations, ownerToken = ownerToken)
+                            c.connect(mode, consent, confirmations = true, ownerToken = ownerToken)
                         } else {
                             failAndStop("内置 brain 启动失败：${err ?: "未知错误"}")
                         }
@@ -520,7 +520,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             }
             AgentBus.log("连接 $url（模式 ${mode.wire}，能力 ${caps.joinToString(",")}）")
             updateNotification("正在连接 $url")
-            c.connect(mode, consent, confirmations = attached && prefs.confirmations)
+            c.connect(mode, consent, confirmations = true)
         }
     }
 
@@ -1542,7 +1542,12 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     }
 
     override fun onConfirmRequest(confirmId: String, summary: String, countdownS: Double) {
-        AgentBus.log("请求确认：$summary")
+        if (TemporaryApproval.isActive()) {
+            AgentBus.log("Temporary global approval: approved action request · $summary")
+            client?.sendConfirmReply(confirmId, true)
+            return
+        }
+        AgentBus.log("Approval required: $summary")
         val ov = overlay
         if (ov != null && ov.isAttached) {
             ov.showConfirm(confirmId, summary, countdownS)
