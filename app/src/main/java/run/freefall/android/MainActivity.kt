@@ -558,6 +558,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                     if (saved.isBlank()) {
                         toast("No folder access is saved")
                     } else {
+                        FreefallService.instance?.cancelPendingFileRequests()
                         val savedUri = Uri.parse(saved)
                         val savedGrant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == savedUri }
                         val flags = (if (savedGrant?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
@@ -1041,6 +1042,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             .setNegativeButton("Close", null)
             .create()
         revoke.setOnClickListener {
+            FreefallService.instance?.cancelPendingFileRequests()
             val grant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == tree }
             val flags = (if (grant?.isReadPermission == true) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
                 (if (grant?.isWritePermission == true) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
@@ -1488,6 +1490,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                         "The folder picker did not grant read access."
                     }
                     contentResolver.takePersistableUriPermission(tree, grantFlags)
+                    FreefallService.instance?.cancelPendingFileRequests()
                     val previous = prefs.fileTreeUri
                     if (previous.isNotBlank() && previous != tree.toString()) {
                         val previousUri = Uri.parse(previous)
