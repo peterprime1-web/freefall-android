@@ -457,7 +457,9 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
             if (!cur.moveToFirst()) null else skillFrom(cur)
         }
         if (existing != null) return existing
-        val usedNames = skills().map { it.name.lowercase() }.toMutableSet()
+        val currentSkills = skills()
+        if (currentSkills.size >= 100) return null
+        val usedNames = currentSkills.map { it.name.lowercase() }.toMutableSet()
         val baseName = request.take(64)
         var name = baseName
         if (name.lowercase() in usedNames) name = "$baseName · ${target.substringAfterLast('.').take(12)}"
