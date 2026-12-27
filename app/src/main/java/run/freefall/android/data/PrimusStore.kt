@@ -191,6 +191,19 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
+    fun getTask(id: String): AssistantTask? =
+        readableDatabase.query("tasks", null, "id=?", arrayOf(id), null, null, null).use { c ->
+            if (!c.moveToFirst()) null else AssistantTask(
+                c.getString(c.getColumnIndexOrThrow("id")),
+                c.getString(c.getColumnIndexOrThrow("goal")),
+                TaskStatus.valueOf(c.getString(c.getColumnIndexOrThrow("status"))),
+                c.getLong(c.getColumnIndexOrThrow("created_at")),
+                c.getLong(c.getColumnIndexOrThrow("updated_at")),
+                c.getString(c.getColumnIndexOrThrow("result_summary")),
+            )
+        }
+
+    @Synchronized
     fun tasks(): List<AssistantTask> {
         val out = ArrayList<AssistantTask>()
         readableDatabase.query("tasks", null, null, null, null, null, "updated_at DESC", "100").use { c ->
