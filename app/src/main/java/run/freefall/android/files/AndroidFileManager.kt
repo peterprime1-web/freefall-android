@@ -166,7 +166,8 @@ object AndroidFileManager {
         }
         fun safeReadable(entry: Entry) {
             val lower = entry.name.lowercase()
-            require(!lower.startsWith(".") && lower !in setOf("credentials", "credentials.json", "secrets", ".env")) {
+            val sensitiveNameParts = listOf("credential", "secret", "token", "private_key", "id_rsa", "authorized_keys")
+            require(!lower.startsWith(".") && sensitiveNameParts.none { lower.contains(it) }) {
                 "Hidden or credential-like files are not readable by the assistant."
             }
             require(!lower.endsWith(".key") && !lower.endsWith(".pem") && !lower.endsWith(".p12") &&
