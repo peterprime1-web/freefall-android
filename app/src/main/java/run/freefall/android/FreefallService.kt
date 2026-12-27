@@ -425,6 +425,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         val useEmbedded = prefs.embeddedBrain && ep != null && ep.loopback
         val caps = ArrayList<String>()
         caps.add("ax.query")
+        if (useEmbedded) caps.add("files")
         if (attached) {
             caps.add("draw")
             caps.add("draw.visible")
