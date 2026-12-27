@@ -53,20 +53,17 @@ The Android client now records durable planner progress and safe action-outcome 
 
 See [Phase 5 architecture notes](docs/architecture/phase-5-autonomous-execution.md) for behaviour, boundaries and deferred device checks. File/document management remains Phase 6. Tests, build, APK generation and device verification are deferred until the user can test.
 
-## Phase 6 — file management (initial slice)
+## Phase 6 — file management and productivity
 
-The first Phase 6 implementation adds a user-approved Android file workspace:
+Primus now includes a folder workspace based on Android's Storage Access Framework (SAF). The user explicitly selects one folder; Primus retains only that grant, supports switching/revocation, and does not request broad storage access.
 
-- Choose a folder with Android's Storage Access Framework; Primus retains only that folder grant and can revoke it.
-- Browse nested folders, filter names in the current folder and inspect basic file metadata.
-- Preview UTF-8 text-like files up to 512 KiB; open other formats in an installed app.
-- Create text, Markdown, CSV, JSON and XML files; create folders; rename files and folders.
-- Delete files and folders only after an explicit confirmation. Folder deletion warns that contents may also be removed. Generic SAF deletion may be permanent; a recycle bin and recovery are provider-dependent and are not promised.
-- No broad storage permission or unrestricted filesystem access is requested.
+The Files tab supports nested browsing, name filtering, text/document preview, opening files in installed apps, file/folder creation, rename and confirmed deletion.
 
-The embedded Android planner can also use scoped file tools from chat: list folders, search names, read bounded text files, create text files/folders, rename, move, copy and delete. All paths stay inside the folder selected in **Files**. Create/rename/move/copy/delete operations require an explicit confirmation; changes are disabled in Dry-run. PDF/Office extraction, OCR, document generation, duplicate detection, batch organisation and provider-specific recovery remain later Phase 6 work.
+The embedded Android planner has scoped file tools for list, recursive name search, read, create, mkdir, rename, move, copy, delete, duplicate detection, file-type organisation and one-step undo. Assistant paths are relative to the approved folder. The Android client verifies the SAF permission before each operation. Mutations require an explicit overlay confirmation and are blocked in Dry-run; if confirmation is unavailable or declined, no change is made.
 
-See [Phase 6 architecture and safety notes](docs/architecture/phase-6-file-management.md). A JVM test covers the file request/result wire events, but the full Android SAF path has not yet been built or device-tested.
+Document support includes bounded DOCX/XLSX/PPTX text extraction and local ML Kit OCR for PDF pages and images. Primus can generate basic PDF, DOCX, XLSX and PPTX documents as well as text/Markdown/CSV/JSON/XML. Office generation is intentionally simple text/table-based rather than full-fidelity formatting. Duplicate scans and organisation are bounded; provider support for copy/move varies. The private file journal records operation names and relative paths and supports best-effort undo for recent reversible changes. Deletion itself is not undoable and may be permanent because Android providers do not share a universal recycle bin.
+
+See [Phase 6 architecture, limitations and device checklist](docs/architecture/phase-6-file-management.md). GitHub Actions checks Python syntax/parser tests, Gradle unit tests and a debug APK build. Real-device SAF/OCR/provider testing remains necessary.
 
 ## Run
 
