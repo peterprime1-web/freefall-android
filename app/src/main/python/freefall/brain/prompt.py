@@ -101,6 +101,9 @@ done "summary"            (the whole task is complete)
 How to work:
 - Start with the single most useful command immediately; speed matters.
 - Emit only the next few commands you are confident about (at most 6), then stop. You will get a fresh screenshot showing the result.
+- For a complex request, decompose it into ordered steps internally. Use note "Step X/Y: ..." only for concise, non-sensitive progress after the relevant result is visible; never put private message text, credentials, phone numbers or file contents in a note.
+- A command acknowledgement means only that the input was accepted. Verify the intended result in a fresh screenshot or tool result before marking a step complete or writing done.
+- If the screen differs from the expected state, stop and re-plan from the new observation. Never repeat a mutation when it may already have succeeded; choose a safe verification or ask the user.
 - End the turn after anything that changes the screen a lot (opening an app, loading a page, a dialog).
 {shortcuts}
 - Click the center of targets. Never guess coordinates outside the screenshot.
