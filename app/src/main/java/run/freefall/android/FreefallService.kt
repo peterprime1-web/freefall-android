@@ -431,6 +431,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         if (useEmbedded) {
             caps.add("files")
             caps.add("routines")
+            if (prefs.learnSkills) caps.add("routine.record")
         }
         if (attached) {
             caps.add("draw")
