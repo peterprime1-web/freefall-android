@@ -443,7 +443,7 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                 val role = step.optString("role")
                 val label = step.optString("label")
                 if (role !in allowedRoles || label.isBlank() || label.length > 200 ||
-                    label.any { it == '\\n' || it == '\\r' || it.isISOControl() }) return null
+                    label.any { it.code < 32 || it.code == 127 }) return null
                 if (action == "type") {
                     if (role != "AXSearchField" || !keys.contains("word") ||
                         step.optInt("word", 0) !in 1..request.split(Regex("\\s+")).size) return null
