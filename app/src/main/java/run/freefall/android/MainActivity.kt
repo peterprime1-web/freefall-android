@@ -300,6 +300,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             item.background = if (selected) rounded(ACCENT_SOFT, 12f) else null
         }
         headerSub.text = TAB_SUBS[i]
+        if (i == 1) refreshFileHistory()
     }
 
     private fun screen(build: LinearLayout.() -> Unit): View {
