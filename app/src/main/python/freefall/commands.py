@@ -635,7 +635,7 @@ def parse_line(
             args["path"] = parts[1]
         if op == "create":
             args["content"] = parts[2]
-            if len(args["content"]) > 32_768:
+            if len(args["content"].encode("utf-8")) > 32_768:
                 return bad("file content is limited to 32 KB per create")
         elif op in {"rename", "move", "copy"}:
             args["destination"] = parts[2]
