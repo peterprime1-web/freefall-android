@@ -1498,6 +1498,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                         require(grant.isWritePermission) { "Primus no longer has write access to the approved folder." }
                     }
                     AndroidFileManager.executeTool(
+                        context = this,
                         resolver = contentResolver,
                         treeUri = tree,
                         operation = operation,
