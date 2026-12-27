@@ -37,6 +37,7 @@ import run.freefall.android.core.Mode
 import run.freefall.android.data.PrimusStore
 import run.freefall.android.files.AndroidFileManager
 import run.freefall.android.files.AndroidDocumentProcessor
+import run.freefall.android.files.FileOperationJournal
 import run.freefall.android.foundation.domain.AssistantMessage
 import run.freefall.android.foundation.domain.Conversation
 import run.freefall.android.foundation.domain.MessageRole
@@ -86,6 +87,7 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var chatTranscript: TextView
     private lateinit var taskHistoryText: TextView
     private lateinit var fileAccessStatus: TextView
+    private lateinit var fileHistoryText: TextView
     private var currentConversationId: String = ""
     private lateinit var urlInput: EditText
     private lateinit var modeGroup: RadioGroup
@@ -580,6 +582,17 @@ class MainActivity : Activity(), AgentBus.Listener {
             ).apply { setPadding(0, d(6), 0, 0) })
         })
         addView(card {
+            addView(textView("Recent file activity", 13f, TEXT, bold = true))
+            fileHistoryText = textView(
+                FileOperationJournal.history(this@MainActivity, prefs.fileTreeUri).ifEmpty { listOf("No file operations recorded yet.") }.joinToString("\n"),
+                12f, MUTED,
+            ).apply { setPadding(0, d(6), 0, d(8)) }
+            addView(fileHistoryText)
+            addView(action("Undo last reversible change", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+                setOnClickListener { showFileUndo() }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(44)))
+        })
+        addView(card {
             addView(textView("Privacy and deletion", 13f, TEXT, bold = true))
             addView(textView(
                 "Primus does not scan all storage. Access is limited to the folder you select. Deletion may be permanent because Android storage providers do not share a universal recycle-bin API; Primus warns before deleting and cannot guarantee recovery.",
@@ -930,6 +943,49 @@ class MainActivity : Activity(), AgentBus.Listener {
 
     // ------------------------------------------------------------ user-approved file management (Phase 6)
 
+    private fun refreshFileHistory() {
+        if (::fileHistoryText.isInitialized) {
+            fileHistoryText.text = FileOperationJournal.history(this, prefs.fileTreeUri)
+                .ifEmpty { listOf("No file operations recorded yet.") }.joinToString("\n")
+        }
+    }
+
+    private fun fileDirectoryPath(directory: Uri, ancestors: List<Uri>): String {
+        return (ancestors + directory).drop(1).mapNotNull { uri ->
+            runCatching {
+                contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                }
+            }.getOrNull()
+        }.joinToString("/")
+    }
+
+    private fun showFileUndo() {
+        val tree = runCatching { Uri.parse(prefs.fileTreeUri) }.getOrNull()
+        if (tree == null || prefs.fileTreeUri.isBlank()) {
+            toast("Choose an approved folder first")
+            return
+        }
+        val record = FileOperationJournal.latestUndo(this, tree.toString())
+        if (record == null) {
+            toast("There is no recent reversible change to undo")
+            return
+        }
+        val label = record.optString("operation") + " · " + record.optString("path")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Undo file change?")
+            .setMessage("Undo $label? This only reverses the latest reversible operation. Deleted files cannot be restored by this action.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Undo") { _, _ ->
+                runCatching {
+                    AndroidFileManager.executeTool(this, contentResolver, tree, "undo")
+                }.onSuccess {
+                    toast(it)
+                    refreshFileHistory()
+                }.onFailure { toast(it.message ?: "Could not undo the change") }
+            }.show()
+    }
+
     private fun showFileManager() {
         val saved = prefs.fileTreeUri
         if (saved.isBlank()) {
@@ -1097,7 +1153,15 @@ class MainActivity : Activity(), AgentBus.Listener {
                             .setMessage("The item stays in its current approved folder.")
                             .setPositiveButton("Rename") { _, _ ->
                                 runCatching { AndroidFileManager.rename(contentResolver, entry.uri, field.text.toString()) }
-                                    .onSuccess { showFileDirectory(tree, directory, ancestors); toast("Renamed") }
+                                    .onSuccess {
+                                        val oldPath = listOf(fileDirectoryPath(directory, ancestors), entry.name).filter { it.isNotBlank() }.joinToString("/")
+                                        val parentPath = oldPath.substringBeforeLast("/", "")
+                                        val newPath = if (parentPath.isBlank()) field.text.toString().trim() else "$parentPath/${field.text.toString().trim()}"
+                                        FileOperationJournal.record(this, tree.toString(), "rename", oldPath, field.text.toString().trim(), "rename", newPath, entry.name)
+                                        refreshFileHistory()
+                                        showFileDirectory(tree, directory, ancestors)
+                                        toast("Renamed")
+                                    }
                                     .onFailure { toast(it.message ?: "Rename failed") }
                             }.setNegativeButton("Cancel", null).show()
                     }
@@ -1113,6 +1177,9 @@ class MainActivity : Activity(), AgentBus.Listener {
                             runCatching { AndroidFileManager.delete(contentResolver, entry.uri) }
                                 .onSuccess { deleted ->
                                     if (deleted) {
+                                        val path = listOf(fileDirectoryPath(directory, ancestors), entry.name).filter { it.isNotBlank() }.joinToString("/")
+                                        FileOperationJournal.record(this, tree.toString(), "delete", path)
+                                        refreshFileHistory()
                                         toast("Deleted ${entry.name}")
                                         showFileDirectory(tree, directory, ancestors)
                                     } else toast("The provider did not delete this item.")
@@ -1155,7 +1222,13 @@ class MainActivity : Activity(), AgentBus.Listener {
                     else -> "text/plain"
                 }
                 runCatching { AndroidFileManager.createTextFile(this, contentResolver, directory, filename, content.text.toString(), mime) }
-                    .onSuccess { toast("File created"); showFileDirectory(tree, directory, ancestors) }
+                    .onSuccess {
+                        val path = listOf(fileDirectoryPath(directory, ancestors), filename).filter { it.isNotBlank() }.joinToString("/")
+                        FileOperationJournal.record(this, tree.toString(), "create", path, undoOperation = "delete", undoPath = path)
+                        refreshFileHistory()
+                        toast("File created")
+                        showFileDirectory(tree, directory, ancestors)
+                    }
                     .onFailure { toast(it.message ?: "Could not create file") }
             }.setNegativeButton("Cancel", null).show()
     }
@@ -1165,7 +1238,13 @@ class MainActivity : Activity(), AgentBus.Listener {
         android.app.AlertDialog.Builder(this).setTitle("Create folder").setView(name)
             .setPositiveButton("Create") { _, _ ->
                 runCatching { AndroidFileManager.createFolder(contentResolver, directory, name.text.toString()) }
-                    .onSuccess { toast("Folder created"); showFileDirectory(tree, directory, ancestors) }
+                    .onSuccess {
+                        val path = listOf(fileDirectoryPath(directory, ancestors), name.text.toString().trim()).filter { it.isNotBlank() }.joinToString("/")
+                        FileOperationJournal.record(this, tree.toString(), "mkdir", path, undoOperation = "delete", undoPath = path)
+                        refreshFileHistory()
+                        toast("Folder created")
+                        showFileDirectory(tree, directory, ancestors)
+                    }
                     .onFailure { toast(it.message ?: "Could not create folder") }
             }.setNegativeButton("Cancel", null).show()
     }
