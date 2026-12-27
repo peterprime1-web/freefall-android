@@ -31,6 +31,11 @@ import android.widget.Toast
 import java.io.File
 import rikka.shizuku.Shizuku
 import run.freefall.android.core.Mode
+import run.freefall.android.data.PrimusStore
+import run.freefall.android.foundation.domain.AssistantMessage
+import run.freefall.android.foundation.domain.Conversation
+import run.freefall.android.foundation.domain.MessageRole
+import java.util.UUID
 
 /**
  * Primus (the Android port of Primus): the app is split into four tabs — Run (status,
@@ -71,6 +76,10 @@ class MainActivity : Activity(), AgentBus.Listener {
     }
 
     private lateinit var prefs: Prefs
+    private lateinit var store: PrimusStore
+    private lateinit var chatTranscript: TextView
+    private lateinit var taskHistoryText: TextView
+    private var currentConversationId: String = ""
     private lateinit var urlInput: EditText
     private lateinit var modeGroup: RadioGroup
     private lateinit var modeDesc: TextView
@@ -150,6 +159,11 @@ class MainActivity : Activity(), AgentBus.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        store = PrimusStore(this)
+        store.markInterruptedTasksForReview()
+        val savedConversation = store.getConversation(prefs.activeConversationId) ?: store.ensureConversation()
+        currentConversationId = savedConversation.id
+        prefs.activeConversationId = currentConversationId
         AgentBus.init(this)
         PrivilegedShell.init(applicationContext)
         window.statusBarColor = BG
@@ -304,6 +318,28 @@ class MainActivity : Activity(), AgentBus.Listener {
             ).apply { setPadding(0, d(5), 0, 0) })
         })
 
+        addView(card {
+            val heading = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(textView("Conversation", 13f, TEXT, bold = true),
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(action("New chat", ACCENT_SOFT, ACCENT, BORDER).apply {
+                    setOnClickListener { createNewConversation() }
+                })
+                addView(action("History", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+                    setOnClickListener { showConversationHistory() }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = d(6)
+                })
+            }
+            addView(heading)
+            chatTranscript = textView("Your messages will appear here.", 14f, TEXT).apply {
+                setPadding(d(2), d(12), d(2), d(4))
+                setLineSpacing(d(3).toFloat(), 1.05f)
+            }
+            addView(chatTranscript)
+        })
         addView(card {
             addView(textView("Start with a message", 13f, MUTED, bold = true))
             input = EditText(this@MainActivity).apply {
@@ -778,6 +814,16 @@ class MainActivity : Activity(), AgentBus.Listener {
 
     private fun screenLog(): View = screen {
         addView(card {
+            addView(textView("Task history", 13f, TEXT, bold = true))
+            taskHistoryText = textView("Tasks created by Primus will appear here.", 12f, MUTED).apply {
+                setPadding(0, d(8), 0, d(8))
+            }
+            addView(taskHistoryText)
+            addView(action("Manage saved memories", ACCENT_SOFT, ACCENT, BORDER).apply {
+                setOnClickListener { showMemoryManager() }
+            })
+        })
+        addView(card {
             addView(textView("Activity", 12f, MUTED, bold = true).apply { setPadding(0, 0, 0, d(6)) })
             val exportBtn = action("Export activity log", ACCENT_SOFT, Color.WHITE, ACCENT).apply {
                 setOnClickListener {
@@ -1142,8 +1188,116 @@ class MainActivity : Activity(), AgentBus.Listener {
             toast("Tap Start first")
             return
         }
+        val now = System.currentTimeMillis()
+        val conversation = store.getConversation(currentConversationId) ?: store.ensureConversation().also {
+            currentConversationId = it.id
+            prefs.activeConversationId = it.id
+        }
+        if (store.messagesFor(currentConversationId).isEmpty()) {
+            store.saveConversation(conversation.copy(title = t.take(42).ifBlank { "New conversation" }))
+        }
+        store.appendMessage(AssistantMessage(UUID.randomUUID().toString(), currentConversationId, MessageRole.USER, t, now))
+        renderConversation()
         svc.sendText(t)
         input.setText("")
+    }
+
+    private fun createNewConversation() {
+        val now = System.currentTimeMillis()
+        val conversation = Conversation(UUID.randomUUID().toString(), "New conversation", now, now)
+        store.saveConversation(conversation)
+        currentConversationId = conversation.id
+        prefs.activeConversationId = conversation.id
+        renderConversation()
+        toast("New conversation")
+    }
+
+    private fun renderConversation() {
+        if (!::chatTranscript.isInitialized) return
+        val messages = store.messagesFor(currentConversationId)
+        chatTranscript.text = if (messages.isEmpty()) {
+            "A fresh start. Send a message or speak to Primus."
+        } else {
+            messages.takeLast(80).joinToString("\n\n") { message ->
+                val speaker = when (message.role) {
+                    MessageRole.USER -> "You"
+                    MessageRole.ASSISTANT -> "Primus"
+                    MessageRole.TOOL -> "Activity"
+                    MessageRole.SYSTEM -> "System"
+                }
+                "$speaker\n\${message.content}"
+            }
+        }
+    }
+
+    private fun showConversationHistory() {
+        val conversations = store.listConversations()
+        if (conversations.isEmpty()) { toast("No saved conversations yet"); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Conversation history")
+            .setItems(conversations.map { it.title }.toTypedArray()) { _, which ->
+                val selected = conversations[which]
+                android.app.AlertDialog.Builder(this)
+                    .setTitle(selected.title)
+                    .setItems(arrayOf("Open", "Rename", "Delete")) { _, action ->
+                        when (action) {
+                            0 -> {
+                                currentConversationId = selected.id
+                                prefs.activeConversationId = selected.id
+                                renderConversation()
+                            }
+                            1 -> {
+                                val field = EditText(this).apply { setText(selected.title); setSelection(text.length) }
+                                android.app.AlertDialog.Builder(this).setTitle("Rename conversation").setView(field)
+                                    .setPositiveButton("Save") { _, _ ->
+                                        val title = field.text.toString().trim()
+                                        if (title.isNotEmpty()) store.saveConversation(selected.copy(title = title, updatedAtEpochMs = System.currentTimeMillis()))
+                                    }.setNegativeButton("Cancel", null).show()
+                            }
+                            2 -> android.app.AlertDialog.Builder(this).setTitle("Delete conversation?")
+                                .setMessage("Its messages will also be deleted from this device.")
+                                .setPositiveButton("Delete") { _, _ ->
+                                    store.deleteConversation(selected.id)
+                                    if (currentConversationId == selected.id) createNewConversation()
+                                }.setNegativeButton("Cancel", null).show()
+                        }
+                    }.show()
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showMemoryManager() {
+        val memories = store.memories()
+        val labels = memories.map { it.content }.toTypedArray()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Saved memories · \${memories.size}")
+            .setItems(labels) { _, which ->
+                val memory = memories[which]
+                android.app.AlertDialog.Builder(this).setMessage("Delete this saved memory?\n\n\${memory.content}")
+                    .setPositiveButton("Delete") { _, _ -> store.deleteMemory(memory.id); showMemoryManager() }
+                    .setNegativeButton("Keep", null).show()
+            }
+            .setPositiveButton("Add memory") { _, _ ->
+                val field = EditText(this).apply { hint = "A fact or preference Primus may remember" }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Save a memory")
+                    .setMessage("Only save information you explicitly choose to keep. Avoid passwords and sensitive details.")
+                    .setView(field)
+                    .setPositiveButton("Save") { _, _ ->
+                        val value = field.text.toString().trim()
+                        if (value.isNotEmpty()) runCatching { store.addMemory(value) }
+                            .onSuccess { toast("Memory saved on this device") }
+                            .onFailure { toast("Could not save memory") }
+                    }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun renderTaskHistory() {
+        if (!::taskHistoryText.isInitialized) return
+        val tasks = store.tasks()
+        taskHistoryText.text = if (tasks.isEmpty()) "Tasks created by Primus will appear here."
+        else tasks.take(20).joinToString("\n\n") {
+            "• \${it.status.name.lowercase().replace('_', ' ')} — \${it.goal}\n  \${it.resultSummary.orEmpty()}"
+        }
     }
 
     // ------------------------------------------------------------ AgentBus
@@ -1208,5 +1362,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         logBuffer.append(line).append('\n')
         if (logBuffer.length > 9000) logBuffer.delete(0, logBuffer.length - 6500)
         logText.text = logBuffer
+        renderConversation()
+        renderTaskHistory()
     }
 }
