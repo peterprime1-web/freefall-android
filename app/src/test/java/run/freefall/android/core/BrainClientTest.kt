@@ -136,6 +136,7 @@ class BrainClientTest {
             val says = LinkedBlockingQueue<String>()
             val errors = LinkedBlockingQueue<Pair<String, String>>()
             val fileRequests = LinkedBlockingQueue<Pair<String, JSONObject>>()
+            val fileCancels = LinkedBlockingQueue<String>()
             val listener = object : BrainListener {
                 override fun onSessionCreated(session: String, brain: String, provider: String?, decider: String?, stt: String?, voiceLocal: Boolean) {
                     created.countDown()
@@ -151,6 +152,10 @@ class BrainClientTest {
 
                 override fun onFileRequest(requestId: String, request: JSONObject) {
                     fileRequests.put(requestId to request)
+                }
+
+                override fun onFileCancel(requestId: String) {
+                    fileCancels.put(requestId)
                 }
 
                 override fun onSay(text: String) {
@@ -209,6 +214,10 @@ class BrainClientTest {
                     .put("data", JSONObject().put("request_id", "file_123").put("operation", "list").put("path", "")),
             )
             ws.sendText(
+                JSONObject().put("type", "file.cancel").put("id", "evt_file_cancel").put("session", "sess_1").put("ts", 1.26)
+                    .put("data", JSONObject().put("request_id", "file_123")),
+            )
+            ws.sendText(
                 JSONObject().put("type", "computer.commands").put("id", "evt_4").put("session", "sess_1").put("ts", 1.3)
                     .put(
                         "data",
@@ -249,6 +258,7 @@ class BrainClientTest {
             val fileRequest = fileRequests.poll(4, TimeUnit.SECONDS) ?: throw AssertionError("no file.request")
             assertEquals("file_123", fileRequest.first)
             assertEquals("list", fileRequest.second.getString("operation"))
+            assertEquals("file_123", fileCancels.poll(4, TimeUnit.SECONDS))
             val cf = confirms.poll(4, TimeUnit.SECONDS) ?: throw AssertionError("no confirm.request")
             assertEquals("cf_1", cf.first)
             assertEquals("press return (send)", cf.second)
