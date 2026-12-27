@@ -614,12 +614,13 @@ def parse_line(
         except ValueError:
             return bad("file command has invalid quoting")
         if not parts:
-            return bad("file needs list|search|read|create|mkdir|rename|delete|move|copy")
+            return bad("file needs list|search|read|create|mkdir|rename|delete|move|copy|duplicates|organize")
         op = parts[0].lower()
         expected = {
             "list": (1, 2), "search": (2, 2), "read": (2, 2),
             "create": (3, 3), "mkdir": (2, 2), "rename": (3, 3),
             "delete": (2, 2), "move": (3, 3), "copy": (3, 3),
+            "duplicates": (1, 2), "organize": (1, 2),
         }
         if op not in expected:
             return bad("unknown file operation")
@@ -627,7 +628,7 @@ def parse_line(
         if not low <= len(parts) <= high:
             return bad(f"file {op} has the wrong number of arguments")
         args = {"op": op}
-        if op == "list":
+        if op in {"list", "duplicates", "organize"}:
             args["path"] = parts[1] if len(parts) == 2 else ""
         elif op == "search":
             args["query"] = parts[1]
@@ -647,7 +648,7 @@ def parse_line(
             return bad("file destination must be a safe relative path")
         if op == "search" and not (args["query"].strip() and len(args["query"]) <= 120):
             return bad("file search needs a 1-120 character name query")
-        if op == "list" and args["path"] and not _valid_file_path(args["path"]):
+        if op in {"list", "duplicates", "organize"} and args["path"] and not _valid_file_path(args["path"]):
             return bad("file path must be a safe relative path")
         return Command("file", args, raw, index)
 
