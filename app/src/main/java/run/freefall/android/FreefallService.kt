@@ -9,6 +9,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
@@ -54,6 +55,7 @@ import run.freefall.android.core.SpeechGate
 import run.freefall.android.core.WireCommand
 import run.freefall.android.core.parseEndpoint
 import run.freefall.android.data.PrimusStore
+import run.freefall.android.files.AndroidFileManager
 import run.freefall.android.foundation.domain.AssistantMessage
 import run.freefall.android.foundation.domain.AssistantTask
 import run.freefall.android.foundation.domain.MessageRole
@@ -1467,6 +1469,42 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     notifyTaskFinished(state, note ?: title)
                 }
                 if (continuous) main.post { continuousTurnDone() }
+            }
+        }
+    }
+
+    override fun onFileRequest(requestId: String, request: JSONObject) {
+        if (requestId.isBlank() || requestId.length > 80) return
+        val brain = client ?: return
+        worker.execute {
+            val operation = request.optString("operation")
+            val path = request.optString("path", "")
+            val treeValue = prefs.fileTreeUri
+            val result = runCatching {
+                require(treeValue.isNotBlank()) { "Choose a folder in Primus > Files before using file tools." }
+                val tree = Uri.parse(treeValue)
+                val grant = contentResolver.persistedUriPermissions.firstOrNull { it.uri == tree }
+                    ?: error("The approved folder permission has expired. Choose the folder again in Primus > Files.")
+                require(grant.isReadPermission) { "Primus no longer has read access to the approved folder." }
+                if (operation in setOf("create", "mkdir", "rename", "delete", "move", "copy")) {
+                    require(grant.isWritePermission) { "Primus no longer has write access to the approved folder." }
+                }
+                AndroidFileManager.executeTool(
+                    resolver = contentResolver,
+                    treeUri = tree,
+                    operation = operation,
+                    path = path,
+                    query = request.optString("query", ""),
+                    content = request.optString("content", ""),
+                    destination = request.optString("destination", ""),
+                )
+            }
+            result.onSuccess { output ->
+                AgentBus.log("File tool completed: " + operation)
+                brain.sendFileResult(requestId, true, output = output)
+            }.onFailure { failure ->
+                AgentBus.log("File tool failed: " + operation + " (" + failure.javaClass.simpleName + ")")
+                brain.sendFileResult(requestId, false, error = failure.message ?: "File operation failed.")
             }
         }
     }
