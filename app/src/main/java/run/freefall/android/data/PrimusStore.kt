@@ -101,10 +101,10 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
-    fun listConversations(): List<Conversation> {
+    fun listConversations(includeArchived: Boolean = false): List<Conversation> {
         val out = ArrayList<Conversation>()
         readableDatabase.query(
-            "conversations", null, "archived = 0", null, null, null, "updated_at DESC",
+            "conversations", null, if (includeArchived) null else "archived = 0", null, null, null, "updated_at DESC",
         ).use { c ->
             while (c.moveToNext()) out += Conversation(
                 c.getString(c.getColumnIndexOrThrow("id")),
@@ -171,6 +171,11 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     @Synchronized
     fun deleteConversation(id: String) {
         writableDatabase.delete("conversations", "id=?", arrayOf(id))
+    }
+
+    @Synchronized
+    fun deleteMessagesForConversation(id: String) {
+        writableDatabase.delete("messages", "conversation_id=?", arrayOf(id))
     }
 
     @Synchronized
