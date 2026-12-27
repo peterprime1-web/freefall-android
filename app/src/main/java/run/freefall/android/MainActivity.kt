@@ -445,11 +445,12 @@ class MainActivity : Activity(), AgentBus.Listener {
             controls.addView(startBtn, LinearLayout.LayoutParams(0, d(46), 1f))
             controls.addView(stopBtn, LinearLayout.LayoutParams(0, d(46), 1f).apply { marginStart = d(8) })
             addView(controls)
-        })
-
-        addView(card {
-            addView(textView("Hands-free options", 13f, TEXT, bold = true))
-            continuousBtn = action("Continuous conversation · Off", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
+            val voiceOptions = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, d(10), 0, 0)
+            }
+            continuousBtn = action("Continuous · Off", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
                 setOnClickListener {
                     val svc = FreefallService.instance
                     if (svc == null || !AgentBus.state.running) {
@@ -459,9 +460,6 @@ class MainActivity : Activity(), AgentBus.Listener {
                     if (AgentBus.state.continuous) svc.stopContinuous() else svc.startContinuous()
                 }
             }
-            addView(continuousBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(46)).apply {
-                topMargin = d(8)
-            })
             wakeBtn = action("Wake word · Off", Color.parseColor("#F1EFE9"), TEXT, BORDER).apply {
                 setOnClickListener {
                     val svc = FreefallService.instance
@@ -472,12 +470,9 @@ class MainActivity : Activity(), AgentBus.Listener {
                     if (AgentBus.state.wake) svc.stopWakeWord() else svc.startWakeWord()
                 }
             }
-            addView(wakeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, d(46)).apply {
-                topMargin = d(8)
-            })
-            addView(textView("You can turn these on whenever you need them.", 11f, MUTED).apply {
-                setPadding(0, d(8), 0, 0)
-            })
+            voiceOptions.addView(continuousBtn, LinearLayout.LayoutParams(0, d(42), 1f))
+            voiceOptions.addView(wakeBtn, LinearLayout.LayoutParams(0, d(42), 1f).apply { marginStart = d(8) })
+            addView(voiceOptions)
         })
     }
 
@@ -1193,7 +1188,7 @@ class MainActivity : Activity(), AgentBus.Listener {
         pttBtn.alpha = if (state.running) 1f else 0.55f
         continuousBtn.alpha = if (state.running) 1f else 0.55f
         continuousBtn.isEnabled = state.running
-        continuousBtn.text = if (state.continuous) "Continuous conversation · On" else "Continuous conversation · Off"
+        continuousBtn.text = if (state.continuous) "Continuous · On" else "Continuous · Off"
         continuousBtn.setTextColor(if (state.continuous) Color.WHITE else TEXT)
         continuousBtn.background = rounded(if (state.continuous) ACCENT_SOFT else Color.parseColor("#F1EFE9"), 12f, if (state.continuous) ACCENT else BORDER)
         wakeBtn.alpha = if (state.running) 1f else 0.55f
