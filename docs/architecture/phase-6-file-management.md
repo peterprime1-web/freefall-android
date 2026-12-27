@@ -28,10 +28,10 @@ file move "relative/source" "relative/destination-folder"
 file copy "relative/source" "relative/destination-folder"
 ```
 
-- **List:** returns at most 100 entries for one folder.
-- **Search:** searches names only, recursively bounded to depth 4 and 300 visited entries; returns at most 80 matches.
+- **List:** returns at most 50 entries for one folder.
+- **Search:** searches names only, recursively bounded to depth 4 and 300 visited entries; returns at most 15 matches.
 - **Read:** reads only text-like files, capped at 64 KiB; secret-like, hidden, database and key-store files are blocked. This phase does not extract PDF or Office contents.
-- **Create:** creates a new UTF-8 text file (up to 32 KiB); it refuses to overwrite an existing item.
+- **Create:** creates a new UTF-8 text file (up to 32 KiB encoded); it refuses to overwrite an existing item.
 - **Mkdir:** creates a folder.
 - **Rename:** renames an item in its current folder.
 - **Move/copy:** uses provider-supported SAF operations on Android 7.0+; providers that do not support them return an error.
