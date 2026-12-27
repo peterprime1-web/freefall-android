@@ -242,9 +242,17 @@ object AndroidFileManager {
                 val undoPath = record.getString("undo_path")
                 val undoDestination = record.optString("undo_destination", "")
                 val (uri, parent) = item(undoPath)
+                val undoEntry = findEntry(parent, undoPath.substringAfterLast("/"))
                 checkNotCancelled()
                 when (undoOp) {
-                    "delete" -> require(delete(resolver, uri)) { "The provider refused to undo this operation." }
+                    "delete" -> {
+                        if (undoEntry.isDirectory) {
+                            require(listChildren(resolver, treeUri, uri).isEmpty()) {
+                                "This folder now contains items, so Primus will not delete it as part of undo."
+                            }
+                        }
+                        require(delete(resolver, uri)) { "The provider refused to undo this operation." }
+                    }
                     "rename" -> {
                         val newName = validateName(undoDestination)
                         require(rename(resolver, uri, newName) != null) { "The provider refused to restore the previous name." }
