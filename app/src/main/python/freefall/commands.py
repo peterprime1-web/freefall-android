@@ -44,6 +44,7 @@ not start with a verb are ignored (kept in `LineParser.prose`).
 from __future__ import annotations
 
 import re
+import shlex
 from dataclasses import dataclass, field
 from typing import Any, Union
 
@@ -84,6 +85,7 @@ VERBS = {
     "flashlight",
     "navigate",
     "share",
+    "file",
 } | INK_VERBS
 VERB_ALIASES = {
     "doubleclick": "double",
@@ -532,6 +534,17 @@ def _native_line(verb, rest, raw, index, bad, quote):
     return bad(f"unknown native command {verb}")
 
 
+
+def _valid_file_path(value: str) -> bool:
+    """A path relative to the user's approved SAF tree; never an OS path."""
+    if not isinstance(value, str) or not value or len(value) > 512:
+        return False
+    if value.startswith("/") or chr(92) in value or ":" in value:
+        return False
+    parts = value.split("/")
+    return all(part not in ("", ".", "..") and not part.startswith(".") and len(part) <= 180 and all(ch.isprintable() for ch in part) for part in parts)
+
+
 def parse_line(
     line: str, *, width: int | None = None, height: int | None = None, index: int = 0, elements=None
 ) -> Parsed | None:
@@ -594,6 +607,50 @@ def parse_line(
 
     if verb in NATIVE_VERBS:
         return _native_line(verb, rest, raw, index, bad, quote)
+
+    if verb == "file":
+        try:
+            parts = shlex.split(rest, posix=True)
+        except ValueError:
+            return bad("file command has invalid quoting")
+        if not parts:
+            return bad("file needs list|search|read|create|mkdir|rename|delete|move|copy|duplicates|organize|undo")
+        op = parts[0].lower()
+        expected = {
+            "list": (1, 2), "search": (2, 2), "read": (2, 2),
+            "create": (3, 3), "mkdir": (2, 2), "rename": (3, 3),
+            "delete": (2, 2), "move": (3, 3), "copy": (3, 3),
+            "duplicates": (1, 2), "organize": (1, 2), "undo": (1, 1),
+        }
+        if op not in expected:
+            return bad("unknown file operation")
+        low, high = expected[op]
+        if not low <= len(parts) <= high:
+            return bad(f"file {op} has the wrong number of arguments")
+        args = {"op": op}
+        if op in {"list", "duplicates", "organize"}:
+            args["path"] = parts[1] if len(parts) == 2 else ""
+        elif op == "search":
+            args["query"] = parts[1]
+        elif op != "undo":
+            args["path"] = parts[1]
+        if op == "create":
+            args["content"] = parts[2].replace("\\n", "\n").replace("\\t", "\t")
+            if len(args["content"].encode("utf-8")) > 32_768:
+                return bad("file content is limited to 32 KB per create")
+        elif op in {"rename", "move", "copy"}:
+            args["destination"] = parts[2]
+        if op not in {"list", "search", "duplicates", "organize", "undo"}:
+            path_value = args["path"]
+            if not _valid_file_path(path_value):
+                return bad("file path must be relative to the approved folder and cannot contain . or .. segments")
+        if op in {"rename", "move", "copy"} and not _valid_file_path(args["destination"]):
+            return bad("file destination must be a safe relative path")
+        if op == "search" and not (args["query"].strip() and len(args["query"]) <= 120):
+            return bad("file search needs a 1-120 character name query")
+        if op in {"list", "duplicates", "organize"} and args["path"] and not _valid_file_path(args["path"]):
+            return bad("file path must be a safe relative path")
+        return Command("file", args, raw, index)
 
     if verb in STRING_VERBS:
         quoted = len(rest) >= 2 and rest[0] in "\"'" and rest[-1] == rest[0]
