@@ -9,7 +9,7 @@ This branch establishes the Android file-access boundary and delivers the first 
 - The user chooses one folder through Android's Storage Access Framework (SAF) folder picker.
 - Primus persists only the URI permission explicitly granted by the picker. The user can change the folder or revoke access from the file browser.
 - Primus lists items only inside that selected folder and its child folders. It does not request broad storage permissions or scan the device.
-- The browser supports folder navigation, name filtering within the current folder, and basic metadata display.
+- The browser supports folder navigation, name filtering within the current folder, and basic metadata display. Tap a folder to enter it; long-press a folder to rename or delete it.
 - Text-like files up to 512 KiB can be previewed as UTF-8. Other files can be handed to an installed Android app through a read-only content URI grant.
 - The user can create text, Markdown, CSV, JSON and XML files, create folders, and rename items.
 - The user can delete files and folders after a separate confirmation that names the target. Folder deletion warns that contained items may also be removed.
