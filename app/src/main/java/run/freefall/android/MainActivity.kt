@@ -1126,22 +1126,36 @@ class MainActivity : Activity(), AgentBus.Listener {
                 val action = actions[selected]
                 when (action) {
                     "Preview" -> {
-                        val preview = runCatching {
-                            if (AndroidFileManager.isPreviewableText(entry)) AndroidFileManager.readText(contentResolver, entry.uri)
-                            else AndroidDocumentProcessor.read(contentResolver, entry.uri, entry.name, entry.mimeType)
-                        }
-                        preview.onSuccess { content ->
-                            val body = TextView(this).apply {
-                                text = content
-                                setTextIsSelectable(true)
-                                setPadding(d(16), d(12), d(16), d(12))
-                                typeface = Typeface.MONOSPACE
-                                textSize = 12f
+                        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+                        val loading = android.app.AlertDialog.Builder(this)
+                            .setTitle(entry.name)
+                            .setMessage("Preparing preview on this device…")
+                            .setNegativeButton("Cancel", null)
+                            .create()
+                        loading.setOnDismissListener { cancelled.set(true) }
+                        loading.show()
+                        Thread {
+                            val preview = runCatching {
+                                if (AndroidFileManager.isPreviewableText(entry)) AndroidFileManager.readText(contentResolver, entry.uri)
+                                else AndroidDocumentProcessor.read(contentResolver, entry.uri, entry.name, entry.mimeType)
                             }
-                            val scroll = ScrollView(this).apply { addView(body) }
-                            android.app.AlertDialog.Builder(this).setTitle(entry.name)
-                                .setView(scroll).setPositiveButton("Close", null).show()
-                        }.onFailure { toast(it.message ?: "Could not preview file") }
+                            runOnUiThread {
+                                if (cancelled.get() || isFinishing || isDestroyed || !foreground) return@runOnUiThread
+                                loading.dismiss()
+                                preview.onSuccess { content ->
+                                    val body = TextView(this).apply {
+                                        text = content
+                                        setTextIsSelectable(true)
+                                        setPadding(d(16), d(12), d(16), d(12))
+                                        typeface = Typeface.MONOSPACE
+                                        textSize = 12f
+                                    }
+                                    val scroll = ScrollView(this).apply { addView(body) }
+                                    android.app.AlertDialog.Builder(this).setTitle(entry.name)
+                                        .setView(scroll).setPositiveButton("Close", null).show()
+                                }.onFailure { toast(it.message ?: "Could not preview file") }
+                            }
+                        }.start()
                     }
                     "Open with another app" -> runCatching {
                         startActivity(AndroidFileManager.openIntent(entry.uri, entry.mimeType))
