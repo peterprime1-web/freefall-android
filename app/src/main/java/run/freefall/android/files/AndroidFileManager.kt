@@ -35,6 +35,7 @@ object AndroidFileManager {
             val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
             val modifiedCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
             while (cursor.moveToNext()) {
+                if (entries.size >= 1000) break
                 val id = cursor.getString(idCol) ?: continue
                 val mime = cursor.getString(mimeCol) ?: "application/octet-stream"
                 entries += Entry(
@@ -129,7 +130,7 @@ object AndroidFileManager {
                 "Only relative paths inside the approved folder are allowed."
             }
             val parts = value.split("/")
-            require(parts.all { it.isNotBlank() && it != "." && it != ".." && it.length <= 180 && it.none(Char::isISOControl) }) {
+            require(parts.all { it.isNotBlank() && it != "." && it != ".." && it.length <= 180 && !it.startsWith(".") && it.none { ch -> ch.isISOControl() } }) {
                 "The path contains an invalid segment."
             }
             return parts
@@ -176,14 +177,15 @@ object AndroidFileManager {
         return when (operation) {
             "list" -> {
                 val dir = directory(path)
+                val children = listChildren(resolver, treeUri, dir).filterNot { it.name.startsWith(".") }
                 val rows = JSONArray()
-                listChildren(resolver, treeUri, dir).take(100).forEach { entry ->
+                children.take(100).forEach { entry ->
                     rows.put(JSONObject()
                         .put("name", entry.name)
                         .put("type", if (entry.isDirectory) "folder" else "file")
                         .put("size_bytes", entry.size ?: JSONObject.NULL))
                 }
-                JSONObject().put("items", rows).put("truncated", listChildren(resolver, treeUri, dir).size > 100).toString()
+                JSONObject().put("items", rows).put("truncated", children.size > 100).toString()
             }
             "search" -> {
                 require(query.isNotBlank() && query.length <= 120) { "Enter a short file-name search." }
@@ -191,7 +193,7 @@ object AndroidFileManager {
                 var visited = 0
                 fun walk(dir: Uri, prefix: String, depth: Int) {
                     if (depth > 4 || visited >= 300 || matches.length() >= 80) return
-                    for (entry in listChildren(resolver, treeUri, dir)) {
+                    for (entry in listChildren(resolver, treeUri, dir).filterNot { it.name.startsWith(".") }) {
                         visited++
                         val relative = if (prefix.isEmpty()) entry.name else "$prefix/${entry.name}"
                         if (entry.name.contains(query, ignoreCase = true)) {
