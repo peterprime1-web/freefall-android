@@ -1410,7 +1410,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     /** Push only user-enabled, locally stored skills to this authenticated session. */
     fun refreshRoutines() {
         val c = client ?: return
-        if (!running || c.closed || c.session == null || !prefs.embeddedBrain) return
+        if (!running || c.closed || c.session == null || !elementsEnabled) return
         c.sendRoutines(store.enabledSkillPayloads())
     }
 
