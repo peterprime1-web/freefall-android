@@ -2043,11 +2043,15 @@ class MainActivity : Activity(), AgentBus.Listener {
             actions.addView(action("Review", CHIP, TEXT, BORDER).apply {
                 setOnClickListener { showSkillDetails(skill.id) }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(6) })
-            actions.addView(action(if (skill.enabled) "Disable" else "Enable", if (skill.enabled) DANGER_SOFT else ACCENT_SOFT, if (skill.enabled) DANGER else ACCENT).apply {
+            actions.addView(action(if (skill.enabled) "Disable" else "Review & enable", if (skill.enabled) DANGER_SOFT else ACCENT_SOFT, if (skill.enabled) DANGER else ACCENT).apply {
                 setOnClickListener {
-                    store.setSkillEnabled(skill.id, !skill.enabled)
-                    FreefallService.instance?.refreshRoutines()
-                    renderSkills()
+                    if (skill.enabled) {
+                        store.setSkillEnabled(skill.id, false)
+                        FreefallService.instance?.refreshRoutines()
+                        renderSkills()
+                    } else {
+                        showSkillDetails(skill.id)
+                    }
                 }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(6) })
             actions.addView(action("Delete", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
