@@ -267,13 +267,17 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     @Synchronized
     fun markInterruptedTasksForReview() {
         val now = System.currentTimeMillis()
-        writableDatabase.execSQL(
-            "UPDATE tasks SET status=?, updated_at=?, result_summary=COALESCE(result_summary, ?) WHERE status IN (?, ?, ?)",
-            arrayOf(
-                TaskStatus.NEEDS_REVIEW.name, now, "App restarted before this task reported a final outcome.",
-                TaskStatus.RUNNING.name, TaskStatus.QUEUED.name, TaskStatus.WAITING_FOR_APPROVAL.name,
-            ),
-        )
+        tasks().filter {
+            it.status in setOf(TaskStatus.RUNNING, TaskStatus.QUEUED, TaskStatus.WAITING_FOR_APPROVAL)
+        }.forEach { task ->
+            saveTask(
+                task.copy(
+                    status = TaskStatus.NEEDS_REVIEW,
+                    updatedAtEpochMs = now,
+                    resultSummary = task.resultSummary ?: "App restarted before this task reported a final outcome.",
+                ),
+            )
+        }
     }
 
     @Synchronized
