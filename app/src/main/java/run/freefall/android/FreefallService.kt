@@ -1576,6 +1576,20 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                         stopped = true
                         dropPending("user-input", "bad_command: another task is already active")
                         client?.sendTaskStop()
+                        store.getTask(taskId)?.let { rejected ->
+                            store.saveTask(
+                                rejected.copy(
+                                    status = TaskStatus.FAILED,
+                                    updatedAtEpochMs = System.currentTimeMillis(),
+                                    resultSummary = "Rejected because another task was still active.",
+                                ),
+                            )
+                            store.advanceTaskLifecycle(taskId, TaskLifecycleEvent.FAIL)
+                            store.recordTaskCheckpoint(
+                                taskId, "overlap-rejected", "control",
+                                "Task rejected: another task was still active", "failed",
+                            )
+                        }
                         AgentBus.log("Rejected overlapping task $taskId; task $prior is still active.")
                         return
                     }
