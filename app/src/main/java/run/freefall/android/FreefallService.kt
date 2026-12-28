@@ -109,6 +109,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     }
 
     private val frames = FrameMappings(512)
+    private val perception = PerceptionTracker()
     private val queueLock = Any()
     private val queue = ArrayDeque<WireCommand>()
     private var draining = false
@@ -306,6 +307,13 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private var lastFocusTitle: String? = null
 
     private val stateFlush = Runnable { sendStateNow() }
+    private val perceptionHeartbeat = object : Runnable {
+        override fun run() {
+            if (!running || shuttingDown) return
+            sendStateNow()
+            main.postDelayed(this, 1_000)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -401,6 +409,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         driveConsent = consent
         stopped = false
         frameSeq = 0
+        perception.reset(SystemClock.elapsedRealtime())
         audioSeq.set(0)
         brainLabel = "Idle"
         brainDetail = null
@@ -584,6 +593,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             runCatching { wakeLock?.release() }
             wakeLock = null
             main.removeCallbacks(wakeStartTimeout)
+            main.removeCallbacks(stateFlush)
+            main.removeCallbacks(perceptionHeartbeat)
             runCatching { tts?.stop() }
             main.removeCallbacks(continuousWatchdog)
             synchronized(gate) { gate.reset(); utterance.clear() }
@@ -640,10 +651,28 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         return null
     }
 
+    /** Small sampled hash used by the fallback capture path to distinguish changes from heartbeats. */
+    private fun sampleBitmapHash(bitmap: Bitmap): Long {
+        var hash = -0x340d631b7bdddcdbL
+        val stepX = (bitmap.width / 24).coerceAtLeast(1)
+        val stepY = (bitmap.height / 24).coerceAtLeast(1)
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                hash = (hash xor (bitmap.getPixel(x, y).toLong() and 0xffffffffL)) * 0x100000001b3L
+                x += stepX
+            }
+            y += stepY
+        }
+        return hash
+    }
+
     private fun startShizukuCapture() {
         if ((!useShizukuCapture && !useAccessibilityCapture) || shizukuCaptureRunning || !running) return
         shizukuCaptureRunning = true
         shizukuCaptureThread = Thread({
+            var previousFrameHash: Long? = null
             while (shizukuCaptureRunning && running && !shuttingDown) {
                 val c = client
                 if (c != null && c.session != null && !c.closed) {
@@ -658,11 +687,14 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                             if (outH % 2 == 1) outH -= 1
                             val scaled = if (outW == bmp.width && outH == bmp.height) bmp
                                 else Bitmap.createScaledBitmap(bmp, outW, outH, true)
+                            val hash = sampleBitmapHash(scaled)
+                            val changed = previousFrameHash != hash
+                            previousFrameHash = hash
                             val out = ByteArrayOutputStream()
                             if (scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)) {
                                 onFrame(
                                     out.toByteArray(), outW, outH, c.now(),
-                                    outW.toDouble() / screenW.coerceAtLeast(1),
+                                    outW.toDouble() / screenW.coerceAtLeast(1), changed,
                                 )
                             }
                             if (scaled !== bmp) scaled.recycle()
@@ -1323,6 +1355,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             consent = driveConsent,
             axFocusRole = lastFocusRole,
             axFocusTitle = lastFocusTitle,
+            perception = perception.snapshot(SystemClock.elapsedRealtime()),
         )
     }
 
@@ -1334,6 +1367,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             lastFrontmostBundle = pkg
             lastFocusRole = focusRole
             lastFocusTitle = focusTitle
+            perception.recordContext(app, pkg, focusRole, SystemClock.elapsedRealtime())
             if (pkg in prefs.blockedApps) {
                 if (blockedNoticePkg != pkg) {
                     blockedNoticePkg = pkg
@@ -1386,6 +1420,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         AgentBus.log("会话已建立 session=$session（$info）")
         updateNotification("Connected")
         sendStateNow()
+        main.removeCallbacks(perceptionHeartbeat)
+        main.postDelayed(perceptionHeartbeat, 1_000)
         refreshRoutines()
         if (useShizukuCapture || useAccessibilityCapture) startShizukuCapture()
         if (prefs.wakeWord && !wakeEnabled && !continuous) {
@@ -1927,13 +1963,14 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     // ------------------------------------------------------------ screen capture listener
 
-    override fun onFrame(jpeg: ByteArray, width: Int, height: Int, captured: Double, scale: Double) {
+    override fun onFrame(jpeg: ByteArray, width: Int, height: Int, captured: Double, scale: Double, changed: Boolean) {
         if (!running || shuttingDown) return
         if (lastFrontmostBundle != null && lastFrontmostBundle in prefs.blockedApps) return
         val c = client ?: return
         if (c.session == null || c.closed) return
         lastFrameW = width
         lastFrameH = height
+        perception.recordFrame(changed, SystemClock.elapsedRealtime())
         val seq = synchronized(frames) {
             frameSeq += 1
             frames.put(frameSeq, Mapping(doubleArrayOf(0.0, 0.0, screenW.toDouble(), screenH.toDouble()), width, height))
@@ -1947,6 +1984,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         } else {
             c.sendFrame(seq, jpeg, width, height, captured, scale)
         }
+        if (changed) scheduleState()
     }
 
     /** On-device Chinese + Latin OCR in parallel -> numbered elements when the app hides its AX tree. */
