@@ -327,11 +327,13 @@ class BrainClient(
         consent: Boolean = driveConsent,
         axFocusRole: String? = null,
         axFocusTitle: String? = null,
+        perception: JSONObject? = null,
     ) {
         val data = JSONObject()
             .put("held", JSONArray(held))
             .put("pointer", JSONObject().put("x", pointerX).put("y", pointerY))
             .put("drive_consent", consent)
+        if (perception != null) data.put("perception", perception)
         if (frontmostApp != null) data.put("frontmost_app", frontmostApp) else data.put("frontmost_app", JSONObject.NULL)
         if (frontmostBundle != null) data.put("frontmost_bundle", frontmostBundle)
         if (axFocusRole != null) {
