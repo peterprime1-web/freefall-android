@@ -518,6 +518,7 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                     resultSummary = task.resultSummary ?: "App restarted before this task reported a final outcome.",
                 ),
             )
+            advanceTaskLifecycle(task.id, TaskLifecycleEvent.PROCESS_INTERRUPTED)
         }
     }
 
