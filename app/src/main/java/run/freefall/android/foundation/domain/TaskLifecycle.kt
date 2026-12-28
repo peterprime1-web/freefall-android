@@ -73,6 +73,7 @@ object TaskLifecycle {
         ),
         TaskLifecycleState.PAUSED to mapOf(
             TaskLifecycleEvent.RESUME to TaskLifecycleState.RECOVERING,
+            TaskLifecycleEvent.FAIL to TaskLifecycleState.FAILED,
             TaskLifecycleEvent.CANCEL to TaskLifecycleState.CANCELLED,
             TaskLifecycleEvent.PROCESS_INTERRUPTED to TaskLifecycleState.NEEDS_REVIEW,
         ),
