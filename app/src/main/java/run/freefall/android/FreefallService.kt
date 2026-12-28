@@ -1489,6 +1489,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                         }
                         run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING ->
                             store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                        run.freefall.android.foundation.domain.TaskLifecycleState.WAITING_FOR_APPROVAL ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.APPROVAL_GRANTED)
                         run.freefall.android.foundation.domain.TaskLifecycleState.RECOVERING ->
                             store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.RECOVERY_SUCCEEDED)
                         else -> Unit
@@ -1780,6 +1782,11 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }
+            }
+            if (activeTaskId.isNotBlank() &&
+                store.taskLifecycleState(activeTaskId) == run.freefall.android.foundation.domain.TaskLifecycleState.RECOVERING
+            ) {
+                store.advanceTaskLifecycle(activeTaskId, TaskLifecycleEvent.RECOVERY_SUCCEEDED)
             }
             val result = runCommand(next)
             AgentBus.log(
