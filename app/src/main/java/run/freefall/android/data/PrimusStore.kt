@@ -10,6 +10,9 @@ import run.freefall.android.foundation.domain.Conversation
 import run.freefall.android.foundation.domain.MessageRole
 import run.freefall.android.foundation.domain.MessageStatus
 import run.freefall.android.foundation.domain.TaskStatus
+import run.freefall.android.foundation.domain.TaskLifecycle
+import run.freefall.android.foundation.domain.TaskLifecycleEvent
+import run.freefall.android.foundation.domain.TaskLifecycleState
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -19,7 +22,7 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
     "primus.db",
     null,
-    3,
+    4,
 ) {
     data class TaskEvent(
         val id: String,
@@ -119,6 +122,24 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
         )
         db.execSQL("CREATE INDEX task_checkpoints_task_time ON task_checkpoints(task_id, created_at ASC)")
         db.execSQL(
+            """CREATE TABLE task_lifecycle (
+                task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                state TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            )""".trimIndent(),
+        )
+        db.execSQL(
+            """CREATE TABLE task_lifecycle_events (
+                id TEXT PRIMARY KEY NOT NULL,
+                task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                from_state TEXT NOT NULL,
+                event TEXT NOT NULL,
+                to_state TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )""".trimIndent(),
+        )
+        db.execSQL("CREATE INDEX task_lifecycle_events_task_time ON task_lifecycle_events(task_id, created_at ASC)")
+        db.execSQL(
             """CREATE TABLE memories (
                 id TEXT PRIMARY KEY NOT NULL,
                 content TEXT NOT NULL,
@@ -170,6 +191,27 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                     UNIQUE(request, target)
                 )""".trimIndent(),
             )
+        }
+        if (oldVersion < 4) {
+                    db.execSQL(
+                        """CREATE TABLE task_lifecycle (
+                            task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                            state TEXT NOT NULL,
+                            updated_at INTEGER NOT NULL
+                        )""".trimIndent(),
+                    )
+                    db.execSQL(
+                        """CREATE TABLE task_lifecycle_events (
+                            id TEXT PRIMARY KEY NOT NULL,
+                            task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                            from_state TEXT NOT NULL,
+                            event TEXT NOT NULL,
+                            to_state TEXT NOT NULL,
+                            created_at INTEGER NOT NULL
+                        )""".trimIndent(),
+                    )
+                    db.execSQL("CREATE INDEX task_lifecycle_events_task_time ON task_lifecycle_events(task_id, created_at ASC)")
+            
         }
     }
 
@@ -301,6 +343,73 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
      * by the caller from a protocol note or command id; command arguments are
      * deliberately not persisted because they can contain private text.
      */
+
+    /** Ensure every planner task has a durable lifecycle row before transitions arrive. */
+    @Synchronized
+    fun ensureTaskLifecycle(taskId: String): TaskLifecycleState? {
+        if (taskId.isBlank() || getTask(taskId) == null) return null
+        taskLifecycleState(taskId)?.let { return it }
+        val now = System.currentTimeMillis()
+        writableDatabase.insertWithOnConflict(
+            "task_lifecycle",
+            null,
+            ContentValues().apply {
+                put("task_id", taskId)
+                put("state", TaskLifecycleState.QUEUED.name)
+                put("updated_at", now)
+            },
+            SQLiteDatabase.CONFLICT_IGNORE,
+        )
+        return taskLifecycleState(taskId)
+    }
+
+    @Synchronized
+    fun taskLifecycleState(taskId: String): TaskLifecycleState? =
+        readableDatabase.query(
+            "task_lifecycle", arrayOf("state"), "task_id=?", arrayOf(taskId), null, null, null,
+        ).use { c ->
+            if (!c.moveToFirst()) null else runCatching {
+                TaskLifecycleState.valueOf(c.getString(0))
+            }.getOrNull()
+        }
+
+    /** Apply one legal lifecycle transition and persist its audit event atomically. */
+    @Synchronized
+    fun advanceTaskLifecycle(taskId: String, event: TaskLifecycleEvent): TaskLifecycleState? {
+        val current = ensureTaskLifecycle(taskId) ?: return null
+        val next = TaskLifecycle.transition(current, event) ?: return current
+        val now = System.currentTimeMillis()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.update(
+                "task_lifecycle",
+                ContentValues().apply {
+                    put("state", next.name)
+                    put("updated_at", now)
+                },
+                "task_id=?",
+                arrayOf(taskId),
+            )
+            db.insertOrThrow(
+                "task_lifecycle_events",
+                null,
+                ContentValues().apply {
+                    put("id", UUID.randomUUID().toString())
+                    put("task_id", taskId)
+                    put("from_state", current.name)
+                    put("event", event.name)
+                    put("to_state", next.name)
+                    put("created_at", now)
+                },
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return next
+    }
+
     @Synchronized
     fun recordTaskCheckpoint(
         taskId: String,
