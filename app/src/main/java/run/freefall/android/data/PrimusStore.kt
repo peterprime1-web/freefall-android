@@ -32,6 +32,15 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
         val createdAtEpochMs: Long,
     )
 
+    data class TaskLifecycleRecord(
+        val id: String,
+        val taskId: String,
+        val fromState: TaskLifecycleState,
+        val event: TaskLifecycleEvent,
+        val toState: TaskLifecycleState,
+        val createdAtEpochMs: Long,
+    )
+
     data class TaskCheckpoint(
         val id: String,
         val taskId: String,
@@ -501,6 +510,28 @@ class PrimusStore(context: Context) : SQLiteOpenHelper(
                 c.getString(c.getColumnIndexOrThrow("summary")),
                 c.getLong(c.getColumnIndexOrThrow("created_at")),
             )
+        }
+        return out
+    }
+
+    @Synchronized
+    fun taskLifecycleEvents(taskId: String): List<TaskLifecycleRecord> {
+        val out = ArrayList<TaskLifecycleRecord>()
+        readableDatabase.query(
+            "task_lifecycle_events", null, "task_id=?", arrayOf(taskId), null, null, "created_at ASC", "100",
+        ).use { c ->
+            while (c.moveToNext()) {
+                runCatching {
+                    TaskLifecycleRecord(
+                        c.getString(c.getColumnIndexOrThrow("id")),
+                        c.getString(c.getColumnIndexOrThrow("task_id")),
+                        TaskLifecycleState.valueOf(c.getString(c.getColumnIndexOrThrow("from_state"))),
+                        TaskLifecycleEvent.valueOf(c.getString(c.getColumnIndexOrThrow("event"))),
+                        TaskLifecycleState.valueOf(c.getString(c.getColumnIndexOrThrow("to_state"))),
+                        c.getLong(c.getColumnIndexOrThrow("created_at")),
+                    )
+                }.getOrNull()?.let(out::add)
+            }
         }
         return out
     }
