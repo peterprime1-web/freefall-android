@@ -1445,8 +1445,10 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             when (status) {
                 TaskStatus.RUNNING -> {
                     when (store.taskLifecycleState(taskId)) {
-                        run.freefall.android.foundation.domain.TaskLifecycleState.QUEUED ->
+                        run.freefall.android.foundation.domain.TaskLifecycleState.QUEUED -> {
                             store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.START)
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                        }
                         run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING ->
                             store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
                         run.freefall.android.foundation.domain.TaskLifecycleState.RECOVERING ->
@@ -1456,8 +1458,15 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 }
                 TaskStatus.WAITING_FOR_APPROVAL ->
                     store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.WAIT_FOR_APPROVAL)
-                TaskStatus.SUCCEEDED ->
+                TaskStatus.SUCCEEDED -> {
+                    if (store.taskLifecycleState(taskId) == run.freefall.android.foundation.domain.TaskLifecycleState.QUEUED) {
+                        store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.START)
+                        store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                    } else if (store.taskLifecycleState(taskId) == run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING) {
+                        store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                    }
                     store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.SUCCEED)
+                }
                 TaskStatus.CANCELLED ->
                     store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.CANCEL)
                 TaskStatus.FAILED ->
