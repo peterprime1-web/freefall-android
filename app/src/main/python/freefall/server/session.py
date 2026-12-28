@@ -1054,7 +1054,7 @@ class Session:
             frame_ready=lambda f: self.frame_hold(f) is None and (self.fresh_after is None or f.t > self.fresh_after),
             config=BrainConfig(
                 dry_run=self.mode == "dry-run",
-                max_turns=cfg.turns_for(self.mode),
+                max_turns=cfg.turns_for(self.mode, self.platform),
                 max_seconds=cfg.max_seconds,
                 max_tokens=cfg.max_tokens,
                 frames_per_turn=cfg.frames_per_turn,

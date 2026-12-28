@@ -189,7 +189,7 @@ class Executor(
         val sameApp = (targetPkg != null && beforePkg != null && targetPkg == beforePkg) ||
             (cur != null && cur.isNotEmpty() && (cur == want || cur.contains(want) || want.contains(cur)))
         if (sameApp) {
-            AgentBus.log("open \"${line.target}\"：应用已在前台，跳过重复启动")
+            AgentBus.log("open \"${line.target}\": already in front, not reopening")
             return okObserved(
                 cmd,
                 JSONObject().put("via", "pid-events").put("opened_app", beforeLabel).put("already_foreground", true),
@@ -276,13 +276,7 @@ class Executor(
                     }
                 }
                 is Line.FocusElement -> {
-                    if (mode == Mode.BACKGROUND) {
-                        throw FreefallAccessibilityService.AxFail(
-                            "background_focus",
-                            "focusing would steal the foreground in Background mode; use coordinates or Drive mode",
-                        )
-                    }
-                    if (mode != Mode.DRIVE) return err(cmd, "bad_command: guide mode never acts")
+                    if (mode == Mode.GUIDE) return err(cmd, "bad_command: guide mode never acts")
                     val ok = s.focusAt(gx.toFloat(), gy.toFloat())
                     if (!ok && !s.gestureTap(gx.toFloat(), gy.toFloat(), 1, 45)) {
                         throw FreefallAccessibilityService.AxFail("bad_command", "focus gesture was refused")
@@ -291,11 +285,11 @@ class Executor(
                     okObserved(cmd, JSONObject().put("via", "ax-press").put("element", readback))
                 }
                 is Line.TypeElement -> {
-                    if (mode == Mode.DRIVE) {
-                        val ok = s.focusAt(gx.toFloat(), gy.toFloat())
-                        if (!ok) s.gestureTap(gx.toFloat(), gy.toFloat(), 1, 45)
-                        Thread.sleep(140)
+                    // Focus the chosen box first, or the text lands in whichever box Android finds.
+                    if (!s.focusAt(gx.toFloat(), gy.toFloat()) && mode == Mode.DRIVE) {
+                        s.gestureTap(gx.toFloat(), gy.toFloat(), 1, 45)
                     }
+                    Thread.sleep(140)
                     if (!s.typeText(line.text)) {
                         throw FreefallAccessibilityService.AxFail("bad_command", "no focused text field to type into")
                     }

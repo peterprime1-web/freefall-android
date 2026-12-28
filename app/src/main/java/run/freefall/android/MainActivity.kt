@@ -1500,6 +1500,9 @@ class MainActivity : Activity(), AgentBus.Listener {
 
         val steps = ArrayList<Pair<String, () -> Unit>>()
         if (needsApiKey()) steps += Pair("Add an AI key") { showTab(2) }
+        if (!Settings.canDrawOverlays(this)) {
+            steps += Pair("Allow display over other apps") { showTab(3) }
+        }
         if (!micGranted()) steps += Pair("Allow the microphone") {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
         }
@@ -1614,7 +1617,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                             s.setTextColor(OK_GREEN)
                         }
                         PrivilegedShell.Mode.NONE -> {
-                            s.text = if (alive) "Shizuku Running（Not granted）" else "Not detected · optional"
+                            s.text = if (alive) "Shizuku running (not granted)" else "Not detected · optional"
                             s.setTextColor(MUTED)
                         }
                     }
@@ -2295,8 +2298,8 @@ class MainActivity : Activity(), AgentBus.Listener {
         logBuffer.append(line).append('\n')
         if (logBuffer.length > 9000) logBuffer.delete(0, logBuffer.length - 6500)
         logText.text = logBuffer
-        if (line.contains("说：") || line == "Voice transcript saved to conversation") renderConversation()
-        if (line.contains("任务 ") || line.contains("Stop requested for task")) renderTaskHistory()
+        if (line.contains("Said: ") || line == "Voice transcript saved to conversation") renderConversation()
+        if (line.contains("Task ") || line.contains("Stop requested for task")) renderTaskHistory()
         if (line.contains("reusable skill")) renderSkills()
     }
 }

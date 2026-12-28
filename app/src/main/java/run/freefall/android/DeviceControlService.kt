@@ -47,7 +47,7 @@ class DeviceControlService : IDeviceControl.Stub() {
             val a = ensureAutomation()
             block(a)
         } catch (t: Throwable) {
-            runCatching { android.util.Log.i("Primus", "Shizuku 注入失败：${t.message ?: t.javaClass.simpleName}") }
+            runCatching { android.util.Log.i("Primus", "Shizuku injection failed: ${t.message ?: t.javaClass.simpleName}") }
             fallback
         }
     }
@@ -73,7 +73,7 @@ class DeviceControlService : IDeviceControl.Stub() {
             }
             thread = ht
             automation = a
-            runCatching { android.util.Log.i("Primus", "Shizuku UserService UiAutomation 已连接") }
+            runCatching { android.util.Log.i("Primus", "Shizuku UserService UiAutomation connected") }
             return a
         } catch (t: Throwable) {
             ht.quitSafely()
@@ -102,7 +102,7 @@ class DeviceControlService : IDeviceControl.Stub() {
         return try {
             ensureAutomation().takeScreenshot()
         } catch (t: Throwable) {
-            runCatching { android.util.Log.i("Primus", "Shizuku screenshot 失败：${t.message ?: t.javaClass.simpleName}") }
+            runCatching { android.util.Log.i("Primus", "Shizuku screenshot failed: ${t.message ?: t.javaClass.simpleName}") }
             null
         }
     }

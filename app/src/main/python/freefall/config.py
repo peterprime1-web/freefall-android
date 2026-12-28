@@ -183,6 +183,8 @@ def check_base_url(vendor: str, url: str) -> None:
 # The repeat detector and Esc twice still stop a run that goes nowhere.
 DEFAULT_MAX_TURNS = 6
 DRIVE_MAX_TURNS = 10
+# Phone tasks take one turn per screen (open, search, pick, type, send).
+ANDROID_MAX_TURNS = 20
 
 
 @dataclass
@@ -353,12 +355,14 @@ class Config:
             envs.remove(env_name)
         envs.insert(0, env_name)
 
-    def turns_for(self, mode: str) -> int:
+    def turns_for(self, mode: str, platform: str = "") -> int:
         """The turn limit for a run in `mode` (dry-run, background, drive,
         guide). The user's own max_turns wins; otherwise Drive gets more
         turns than the other modes."""
         if self.max_turns > 0:
             return self.max_turns
+        if platform == "android" and mode in ("drive", "background"):
+            return ANDROID_MAX_TURNS
         return DRIVE_MAX_TURNS if mode == "drive" else DEFAULT_MAX_TURNS
 
     def public_dict(self) -> dict[str, Any]:
