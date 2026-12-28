@@ -1505,18 +1505,29 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 TaskStatus.WAITING_FOR_APPROVAL ->
                     store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.WAIT_FOR_APPROVAL)
                 TaskStatus.SUCCEEDED -> {
-                    if (store.taskLifecycleState(taskId) == run.freefall.android.foundation.domain.TaskLifecycleState.QUEUED) {
-                        store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.START)
-                        store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
-                    } else if (store.taskLifecycleState(taskId) == run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING) {
-                        store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                    when (store.taskLifecycleState(taskId)) {
+                        run.freefall.android.foundation.domain.TaskLifecycleState.QUEUED -> {
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.START)
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                        }
+                        run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                        run.freefall.android.foundation.domain.TaskLifecycleState.WAITING_FOR_APPROVAL ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.APPROVAL_GRANTED)
+                        else -> Unit
                     }
                     store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.SUCCEED)
                 }
                 TaskStatus.CANCELLED ->
                     store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.CANCEL)
-                TaskStatus.FAILED ->
-                    store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.FAIL)
+                TaskStatus.FAILED -> {
+                    val event = if (store.taskLifecycleState(taskId) == run.freefall.android.foundation.domain.TaskLifecycleState.WAITING_FOR_APPROVAL) {
+                        run.freefall.android.foundation.domain.TaskLifecycleEvent.APPROVAL_DENIED
+                    } else {
+                        run.freefall.android.foundation.domain.TaskLifecycleEvent.FAIL
+                    }
+                    store.advanceTaskLifecycle(taskId, event)
+                }
                 TaskStatus.NEEDS_REVIEW ->
                     store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PROCESS_INTERRUPTED)
                 else -> Unit
