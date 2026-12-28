@@ -62,6 +62,18 @@ class TaskLifecycleTest {
     }
 
     @Test
+    fun verifiedCompletionCanArriveWhilePausedOrRecovering() {
+        assertEquals(
+            TaskLifecycleState.SUCCEEDED,
+            TaskLifecycle.transition(TaskLifecycleState.PAUSED, TaskLifecycleEvent.SUCCEED),
+        )
+        assertEquals(
+            TaskLifecycleState.SUCCEEDED,
+            TaskLifecycle.transition(TaskLifecycleState.RECOVERING, TaskLifecycleEvent.SUCCEED),
+        )
+    }
+
+    @Test
     fun illegalTransitionsAreRejected() {
         assertNull(TaskLifecycle.transition(TaskLifecycleState.QUEUED, TaskLifecycleEvent.SUCCEED))
         assertNull(TaskLifecycle.transition(TaskLifecycleState.PAUSED, TaskLifecycleEvent.ACTION_STARTED))
