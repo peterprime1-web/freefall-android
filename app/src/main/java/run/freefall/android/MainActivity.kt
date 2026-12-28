@@ -2010,15 +2010,29 @@ class MainActivity : Activity(), AgentBus.Listener {
                     it.status.name.lowercase().replace('_', ' ') + " · " + formatter.format(java.util.Date(it.createdAtEpochMs)) +
                         (it.summary?.takeIf { value -> value.isNotBlank() }?.let { value -> "\n" + value } ?: "")
                 }
+                val lifecycle = store.taskLifecycleState(task.id)
+                val lifecycleTimeline = store.taskLifecycleEvents(task.id).joinToString("\n") {
+                    it.fromState.name.lowercase().replace('_', ' ') + " → " +
+                        it.toState.name.lowercase().replace('_', ' ') + " · " +
+                        formatter.format(java.util.Date(it.createdAtEpochMs))
+                }
                 val details = buildString {
-                    append("Status: ").append(task.status.name.lowercase().replace('_', ' '))
+                    append("Task status: ").append(task.status.name.lowercase().replace('_', ' '))
+                    lifecycle?.let { append("\nAgent lifecycle: ").append(it.name.lowercase().replace('_', ' ')) }
                     task.resultSummary?.takeIf { it.isNotBlank() }?.let { append("\n\n").append(it) }
                     if (progress.isNotBlank()) append("\n\nProgress and actions\n").append(progress)
                     if (timeline.isNotBlank()) append("\n\nStatus history\n").append(timeline)
+                    if (lifecycleTimeline.isNotBlank()) append("\n\nAgent lifecycle\n").append(lifecycleTimeline)
                 }
+                val active = task.status in setOf(
+                    run.freefall.android.foundation.domain.TaskStatus.RUNNING,
+                    run.freefall.android.foundation.domain.TaskStatus.QUEUED,
+                    run.freefall.android.foundation.domain.TaskStatus.WAITING_FOR_APPROVAL,
+                )
                 android.app.AlertDialog.Builder(this)
                     .setTitle(task.goal)
                     .setMessage(details.ifBlank { "No execution details recorded yet." })
+                    .setNeutralButton(if (active) "Task controls" else null) { _, _ -> showTaskControls(task.id) }
                     .setPositiveButton("Close", null)
                     .show()
             }
@@ -2112,6 +2126,45 @@ class MainActivity : Activity(), AgentBus.Listener {
             .show()
     }
 
+    private fun showTaskControls(taskId: String) {
+        val task = store.getTask(taskId) ?: return
+        val state = store.taskLifecycleState(taskId)
+        val options = when (state) {
+            run.freefall.android.foundation.domain.TaskLifecycleState.PAUSED ->
+                arrayOf("Resume after fresh screen observation", "Cancel task")
+            run.freefall.android.foundation.domain.TaskLifecycleState.RUNNING,
+            run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING,
+            run.freefall.android.foundation.domain.TaskLifecycleState.WAITING_FOR_APPROVAL ->
+                arrayOf("Pause task", "Cancel task")
+            else -> arrayOf("Close")
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Task controls")
+            .setItems(options) { _, which ->
+                when (options[which]) {
+                    "Pause task" -> {
+                        if (FreefallService.instance?.pauseCurrentTask() != true) toast("No active task could be paused.")
+                    }
+                    "Resume after fresh screen observation" -> {
+                        if (FreefallService.instance?.resumeCurrentTask() != true) toast("Waiting for a fresh screen observation before resuming.")
+                    }
+                    "Cancel task" -> {
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Cancel task?")
+                            .setMessage("This stops the current task, not the Primus session.")
+                            .setNegativeButton("Keep running", null)
+                            .setPositiveButton("Cancel task") { _, _ ->
+                                if (FreefallService.instance?.stopCurrentTask() != true) toast("No active task could be cancelled.")
+                                renderTaskHistory()
+                            }.show()
+                    }
+                }
+                renderTaskHistory()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
     private fun renderTaskHistory() {
         if (!::taskList.isInitialized) return
         val tasks = store.tasks()
@@ -2129,7 +2182,40 @@ class MainActivity : Activity(), AgentBus.Listener {
                 isFocusable = true
                 foreground = ripple()
                 addView(textView(task.goal, 14f, TEXT, bold = true))
-                addView(textView("$status  ·  tap for details", 13f, MUTED))
+                val lifecycle = store.taskLifecycleState(task.id)
+                addView(textView(
+                    "$status" + (lifecycle?.let { " · " + it.name.lowercase().replace('_', ' ') } ?: "") + "  ·  tap for details",
+                    13f, MUTED,
+                ))
+                if (task.status in setOf(
+                    run.freefall.android.foundation.domain.TaskStatus.RUNNING,
+                    run.freefall.android.foundation.domain.TaskStatus.QUEUED,
+                    run.freefall.android.foundation.domain.TaskStatus.WAITING_FOR_APPROVAL,
+                )) {
+                    val controls = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                    val paused = lifecycle == run.freefall.android.foundation.domain.TaskLifecycleState.PAUSED
+                    controls.addView(action(if (paused) "Resume" else "Pause", CHIP, TEXT, BORDER).apply {
+                        setOnClickListener {
+                            val service = FreefallService.instance
+                            val ok = if (paused) service?.resumeCurrentTask() == true else service?.pauseCurrentTask() == true
+                            if (!ok) toast(if (paused) "A fresh screen observation is required before resuming." else "No active task can be paused.")
+                            renderTaskHistory()
+                        }
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(8) })
+                    controls.addView(action("Cancel", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+                        setOnClickListener {
+                            android.app.AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Cancel this task?")
+                                .setMessage("Primus will stop this task but keep the assistant session running.")
+                                .setNegativeButton("Keep running", null)
+                                .setPositiveButton("Cancel task") { _, _ ->
+                                    if (FreefallService.instance?.stopCurrentTask() != true) toast("No active task could be cancelled.")
+                                    renderTaskHistory()
+                                }.show()
+                        }
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(controls)
+                }
                 setOnClickListener { showTaskHistory() }
             })
             taskList.addView(divider())
