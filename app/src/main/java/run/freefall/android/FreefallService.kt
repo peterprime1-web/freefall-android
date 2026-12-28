@@ -642,10 +642,28 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         return null
     }
 
+    /** Small sampled hash used by the fallback capture path to distinguish changes from heartbeats. */
+    private fun sampleBitmapHash(bitmap: Bitmap): Long {
+        var hash = -0x340d631b7bdddcdbL
+        val stepX = (bitmap.width / 24).coerceAtLeast(1)
+        val stepY = (bitmap.height / 24).coerceAtLeast(1)
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                hash = (hash xor (bitmap.getPixel(x, y).toLong() and 0xffffffffL)) * 0x100000001b3L
+                x += stepX
+            }
+            y += stepY
+        }
+        return hash
+    }
+
     private fun startShizukuCapture() {
         if ((!useShizukuCapture && !useAccessibilityCapture) || shizukuCaptureRunning || !running) return
         shizukuCaptureRunning = true
         shizukuCaptureThread = Thread({
+            var previousFrameHash: Long? = null
             while (shizukuCaptureRunning && running && !shuttingDown) {
                 val c = client
                 if (c != null && c.session != null && !c.closed) {
@@ -660,11 +678,14 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                             if (outH % 2 == 1) outH -= 1
                             val scaled = if (outW == bmp.width && outH == bmp.height) bmp
                                 else Bitmap.createScaledBitmap(bmp, outW, outH, true)
+                            val hash = sampleBitmapHash(scaled)
+                            val changed = previousFrameHash != hash
+                            previousFrameHash = hash
                             val out = ByteArrayOutputStream()
                             if (scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)) {
                                 onFrame(
                                     out.toByteArray(), outW, outH, c.now(),
-                                    outW.toDouble() / screenW.coerceAtLeast(1),
+                                    outW.toDouble() / screenW.coerceAtLeast(1), changed,
                                 )
                             }
                             if (scaled !== bmp) scaled.recycle()
