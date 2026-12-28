@@ -74,11 +74,13 @@ object TaskLifecycle {
         TaskLifecycleState.PAUSED to mapOf(
             TaskLifecycleEvent.RESUME to TaskLifecycleState.RECOVERING,
             TaskLifecycleEvent.FAIL to TaskLifecycleState.FAILED,
+            TaskLifecycleEvent.SUCCEED to TaskLifecycleState.SUCCEEDED,
             TaskLifecycleEvent.CANCEL to TaskLifecycleState.CANCELLED,
             TaskLifecycleEvent.PROCESS_INTERRUPTED to TaskLifecycleState.NEEDS_REVIEW,
         ),
         TaskLifecycleState.RECOVERING to mapOf(
             TaskLifecycleEvent.RECOVERY_SUCCEEDED to TaskLifecycleState.RUNNING,
+            TaskLifecycleEvent.SUCCEED to TaskLifecycleState.SUCCEEDED,
             TaskLifecycleEvent.WAIT_FOR_APPROVAL to TaskLifecycleState.WAITING_FOR_APPROVAL,
             TaskLifecycleEvent.PAUSE to TaskLifecycleState.PAUSED,
             TaskLifecycleEvent.FAIL to TaskLifecycleState.FAILED,
