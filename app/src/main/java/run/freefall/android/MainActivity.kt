@@ -2133,6 +2133,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             run.freefall.android.foundation.domain.TaskLifecycleState.PAUSED ->
                 arrayOf("Resume after fresh screen observation", "Cancel task")
             run.freefall.android.foundation.domain.TaskLifecycleState.RUNNING,
+            run.freefall.android.foundation.domain.TaskLifecycleState.QUEUED,
             run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING,
             run.freefall.android.foundation.domain.TaskLifecycleState.WAITING_FOR_APPROVAL ->
                 arrayOf("Pause task", "Cancel task")
