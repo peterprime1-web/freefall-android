@@ -28,6 +28,7 @@ internal class PerceptionTracker(
     var focusChanges: Long = 0
         private set
 
+    @Synchronized
     fun reset(nowMs: Long) {
         startedAtMs = nowMs
         lastFrameAtMs = null
@@ -43,6 +44,7 @@ internal class PerceptionTracker(
     }
 
     /** Returns true only when the app/focus context materially changed. */
+    @Synchronized
     fun recordContext(app: String, packageName: String, focusRole: String?, nowMs: Long): Boolean {
         val appChanged = lastPackage != null &&
             (lastPackage != packageName || lastApp != app)
@@ -66,6 +68,7 @@ internal class PerceptionTracker(
     }
 
     /** A heartbeat proves capture is alive; only changed pixels reset screen stability. */
+    @Synchronized
     fun recordFrame(changed: Boolean, nowMs: Long) {
         framesReceived += 1
         lastFrameAtMs = nowMs
@@ -80,6 +83,7 @@ internal class PerceptionTracker(
         lastChangeKind = kind
     }
 
+    @Synchronized
     fun snapshot(nowMs: Long): JSONObject {
         val frameAge = lastFrameAtMs?.let { (nowMs - it).coerceAtLeast(0L) }
         val changeAge = lastMeaningfulChangeAtMs?.let { (nowMs - it).coerceAtLeast(0L) }
