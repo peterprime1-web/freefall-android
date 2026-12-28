@@ -60,6 +60,7 @@ import run.freefall.android.foundation.domain.AssistantMessage
 import run.freefall.android.foundation.domain.AssistantTask
 import run.freefall.android.foundation.domain.MessageRole
 import run.freefall.android.foundation.domain.TaskStatus
+import run.freefall.android.foundation.domain.TaskLifecycleEvent
 import java.util.UUID
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -134,6 +135,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private var saySeq = 0
     @Volatile private var currentUtteranceId: String? = null
     @Volatile private var activeTaskId = ""
+    @Volatile private var taskPaused = false
+    @Volatile private var taskPauseFrameSeq = 0
     @Volatile private var conversationForCurrentTurn = ""
     @Volatile private var lastResultTaskId = ""
     @Volatile private var saidInTask = false
@@ -558,6 +561,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             val wasActive = running || client != null || capture != null || overlay != null
             running = false
             stopped = true
+            taskPaused = false
             shizukuCaptureRunning = false
             shizukuCaptureThread = null
             useShizukuCapture = false
@@ -681,21 +685,61 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     // ------------------------------------------------------------ activity / overlay API
 
     /** Cancels the current planner task while keeping Primus and its session running. */
+    /** Pause task dispatch while capture and the foreground session remain active. */
+    fun pauseCurrentTask(): Boolean {
+        val taskId = activeTaskId
+        if (!running || taskId.isBlank() || taskPaused) return false
+        taskPauseFrameSeq = synchronized(frames) { frameSeq }
+        taskPaused = true
+        store.advanceTaskLifecycle(taskId, TaskLifecycleEvent.PAUSE)
+        store.recordTaskCheckpoint(taskId, "task-pause:" + System.currentTimeMillis(), "control", "Task paused by user", "paused")
+        AgentBus.log("Task paused. Primus remains connected and continues observing the screen.")
+        return true
+    }
+
+    /** Resume only after a fresh frame; stale queued commands are rejected for replanning. */
+    fun resumeCurrentTask(): Boolean {
+        val taskId = activeTaskId
+        val c = client
+        if (!running || taskId.isBlank() || !taskPaused || c == null || c.closed) return false
+        if (synchronized(frames) { frameSeq <= taskPauseFrameSeq }) {
+            AgentBus.log("Cannot resume yet: waiting for a fresh screen observation.")
+            return false
+        }
+        val pending = synchronized(queueLock) {
+            val ids = queue.map { it.cmdId }
+            queue.clear()
+            ids
+        }
+        if (pending.isNotEmpty()) {
+            c.sendResults(pending.map { CommandResult(it, false, c.now(), error = "bad_command: task paused; replan from the fresh screen before continuing") })
+            c.sendNack("user-input", pending, emptyList())
+        }
+        taskPaused = false
+        synchronized(queueLock) {
+            if (!draining && queue.isNotEmpty()) {
+                draining = true
+                worker.execute { drainQueue() }
+            }
+        }
+        store.advanceTaskLifecycle(taskId, TaskLifecycleEvent.RESUME)
+        store.recordTaskCheckpoint(taskId, "task-resume:" + System.currentTimeMillis(), "control", "Task resumed after a fresh screen observation", "recovering")
+        AgentBus.log("Task resumed from a fresh screen observation; stale queued commands were discarded.")
+        return true
+    }
+
+    /** Cancel the planner task without stopping the foreground Primus session. */
     fun stopCurrentTask(): Boolean {
         val taskId = activeTaskId
         val c = client
         if (!running || taskId.isBlank() || c == null || c.closed) return false
         stopped = true
+        taskPaused = false
         dropPending("user-input", "bad_command: task cancelled by the user")
         c.sendTaskStop()
-        store.recordTaskCheckpoint(
-            taskId = taskId,
-            sourceKey = "user-stop:${System.currentTimeMillis()}",
-            kind = "control",
-            label = "Stop requested by user",
-            status = "requested",
-        )
-        AgentBus.log("Stop requested for task $taskId")
+        store.advanceTaskLifecycle(taskId, TaskLifecycleEvent.CANCEL)
+        store.recordTaskCheckpoint(taskId, "user-stop:" + System.currentTimeMillis(), "control", "Task cancelled by user", "cancelled")
+        AgentBus.log("Task cancellation requested for $taskId")
         return true
     }
 
@@ -1440,6 +1484,54 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     resultSummary = note ?: previous?.resultSummary,
                 ),
             )
+            // Keep task lifecycle distinct from foreground-service state.
+            store.ensureTaskLifecycle(taskId)
+            when (status) {
+                TaskStatus.RUNNING -> {
+                    when (store.taskLifecycleState(taskId)) {
+                        run.freefall.android.foundation.domain.TaskLifecycleState.QUEUED -> {
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.START)
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                        }
+                        run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                        run.freefall.android.foundation.domain.TaskLifecycleState.WAITING_FOR_APPROVAL ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.APPROVAL_GRANTED)
+                        run.freefall.android.foundation.domain.TaskLifecycleState.RECOVERING ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.RECOVERY_SUCCEEDED)
+                        else -> Unit
+                    }
+                }
+                TaskStatus.WAITING_FOR_APPROVAL ->
+                    store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.WAIT_FOR_APPROVAL)
+                TaskStatus.SUCCEEDED -> {
+                    when (store.taskLifecycleState(taskId)) {
+                        run.freefall.android.foundation.domain.TaskLifecycleState.QUEUED -> {
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.START)
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                        }
+                        run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                        run.freefall.android.foundation.domain.TaskLifecycleState.WAITING_FOR_APPROVAL ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.APPROVAL_GRANTED)
+                        else -> Unit
+                    }
+                    store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.SUCCEED)
+                }
+                TaskStatus.CANCELLED ->
+                    store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.CANCEL)
+                TaskStatus.FAILED -> {
+                    val event = if (store.taskLifecycleState(taskId) == run.freefall.android.foundation.domain.TaskLifecycleState.WAITING_FOR_APPROVAL) {
+                        run.freefall.android.foundation.domain.TaskLifecycleEvent.APPROVAL_DENIED
+                    } else {
+                        run.freefall.android.foundation.domain.TaskLifecycleEvent.FAIL
+                    }
+                    store.advanceTaskLifecycle(taskId, event)
+                }
+                TaskStatus.NEEDS_REVIEW ->
+                    store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PROCESS_INTERRUPTED)
+                else -> Unit
+            }
             notes.forEach { raw ->
                 val checkpoint = raw.trim()
                 if (checkpoint.isNotEmpty()) {
@@ -1490,7 +1582,31 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         when (state) {
             "active", "queued" -> {
                 if (taskId.isNotEmpty() && taskId != activeTaskId) {
+                    val prior = activeTaskId
+                    if (prior.isNotBlank() && store.getTask(prior)?.status in setOf(TaskStatus.RUNNING, TaskStatus.QUEUED, TaskStatus.WAITING_FOR_APPROVAL)) {
+                        stopped = true
+                        dropPending("user-input", "bad_command: another task is already active")
+                        client?.sendTaskStop()
+                        store.getTask(taskId)?.let { rejected ->
+                            store.saveTask(
+                                rejected.copy(
+                                    status = TaskStatus.FAILED,
+                                    updatedAtEpochMs = System.currentTimeMillis(),
+                                    resultSummary = "Rejected because another task was still active.",
+                                ),
+                            )
+                            store.advanceTaskLifecycle(taskId, TaskLifecycleEvent.FAIL)
+                            store.recordTaskCheckpoint(
+                                taskId, "overlap-rejected", "control",
+                                "Task rejected: another task was still active", "failed",
+                            )
+                        }
+                        AgentBus.log("Rejected overlapping task $taskId; task $prior is still active.")
+                        return
+                    }
                     activeTaskId = taskId
+                    taskPaused = false
+                    stopped = false
                     lastResultTaskId = ""
                     saidInTask = false
                     spokeErrorInTask = false
@@ -1570,12 +1686,21 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     override fun onCommands(cmds: List<WireCommand>) {
         if (cmds.isEmpty()) return
+        val c = client ?: return
+        val rejected = ArrayList<WireCommand>()
         synchronized(queueLock) {
-            queue.addAll(cmds)
-            if (!draining) {
+            val room = (64 - queue.size).coerceAtLeast(0)
+            queue.addAll(cmds.take(room))
+            rejected.addAll(cmds.drop(room))
+            if (!draining && !taskPaused && queue.isNotEmpty()) {
                 draining = true
                 worker.execute { drainQueue() }
             }
+        }
+        if (rejected.isNotEmpty()) {
+            c.sendResults(rejected.map { CommandResult(it.cmdId, false, c.now(), error = "bad_command: task command queue is full; planner must replan") })
+            c.sendNack("user-input", rejected.map { it.cmdId }, emptyList())
+            AgentBus.log("Rejected ${rejected.size} commands because the task queue reached its safety limit.")
         }
     }
 
@@ -1669,13 +1794,18 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     private fun drainQueue() {
         while (true) {
-            val next: WireCommand
-            synchronized(queueLock) {
-                next = queue.removeFirstOrNull() ?: run {
-                    draining = false
-                    return
-                }
+            if (!running || shuttingDown) {
+                synchronized(queueLock) { draining = false }
+                return
             }
+            val next = synchronized(queueLock) {
+                if (taskPaused) {
+                    draining = false
+                    null
+                } else {
+                    queue.removeFirstOrNull().also { if (it == null) draining = false }
+                }
+            } ?: return
             val c = client ?: continue
             val parsed = try {
                 Commands.parse(next.line)
@@ -1689,6 +1819,11 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }
+            }
+            if (activeTaskId.isNotBlank() &&
+                store.taskLifecycleState(activeTaskId) == run.freefall.android.foundation.domain.TaskLifecycleState.RECOVERING
+            ) {
+                store.advanceTaskLifecycle(activeTaskId, TaskLifecycleEvent.RECOVERY_SUCCEEDED)
             }
             val result = runCommand(next)
             AgentBus.log(
@@ -1722,6 +1857,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private fun runCommand(cmd: WireCommand): CommandResult {
         val c = client
         val at = c?.now() ?: 0.0
+        if (taskPaused) return CommandResult(cmd.cmdId, false, at, error = "bad_command: task is paused")
         if (stopped) return CommandResult(cmd.cmdId, false, at, error = "bad_command: stopped by the user")
         if (lastFrontmostBundle != null && lastFrontmostBundle in prefs.blockedApps) {
             return CommandResult(cmd.cmdId, false, at, error = "blocked_app: this app is on the privacy blocklist")
