@@ -109,6 +109,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     }
 
     private val frames = FrameMappings(512)
+    private val perception = PerceptionTracker()
     private val queueLock = Any()
     private val queue = ArrayDeque<WireCommand>()
     private var draining = false
@@ -401,6 +402,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         driveConsent = consent
         stopped = false
         frameSeq = 0
+        perception.reset(SystemClock.elapsedRealtime())
         audioSeq.set(0)
         brainLabel = "Idle"
         brainDetail = null
@@ -1323,6 +1325,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             consent = driveConsent,
             axFocusRole = lastFocusRole,
             axFocusTitle = lastFocusTitle,
+            perception = perception.snapshot(SystemClock.elapsedRealtime()),
         )
     }
 
@@ -1334,6 +1337,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             lastFrontmostBundle = pkg
             lastFocusRole = focusRole
             lastFocusTitle = focusTitle
+            perception.recordContext(app, pkg, focusRole, SystemClock.elapsedRealtime())
             if (pkg in prefs.blockedApps) {
                 if (blockedNoticePkg != pkg) {
                     blockedNoticePkg = pkg
@@ -1927,13 +1931,14 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     // ------------------------------------------------------------ screen capture listener
 
-    override fun onFrame(jpeg: ByteArray, width: Int, height: Int, captured: Double, scale: Double) {
+    override fun onFrame(jpeg: ByteArray, width: Int, height: Int, captured: Double, scale: Double, changed: Boolean) {
         if (!running || shuttingDown) return
         if (lastFrontmostBundle != null && lastFrontmostBundle in prefs.blockedApps) return
         val c = client ?: return
         if (c.session == null || c.closed) return
         lastFrameW = width
         lastFrameH = height
+        perception.recordFrame(changed, SystemClock.elapsedRealtime())
         val seq = synchronized(frames) {
             frameSeq += 1
             frames.put(frameSeq, Mapping(doubleArrayOf(0.0, 0.0, screenW.toDouble(), screenH.toDouble()), width, height))
@@ -1947,6 +1952,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         } else {
             c.sendFrame(seq, jpeg, width, height, captured, scale)
         }
+        if (changed) scheduleState()
     }
 
     /** On-device Chinese + Latin OCR in parallel -> numbered elements when the app hides its AX tree. */
