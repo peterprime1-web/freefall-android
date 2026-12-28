@@ -307,6 +307,13 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private var lastFocusTitle: String? = null
 
     private val stateFlush = Runnable { sendStateNow() }
+    private val perceptionHeartbeat = object : Runnable {
+        override fun run() {
+            if (!running || shuttingDown) return
+            sendStateNow()
+            main.postDelayed(this, 1_000)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -586,6 +593,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             runCatching { wakeLock?.release() }
             wakeLock = null
             main.removeCallbacks(wakeStartTimeout)
+            main.removeCallbacks(stateFlush)
+            main.removeCallbacks(perceptionHeartbeat)
             runCatching { tts?.stop() }
             main.removeCallbacks(continuousWatchdog)
             synchronized(gate) { gate.reset(); utterance.clear() }
@@ -1411,6 +1420,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         AgentBus.log("会话已建立 session=$session（$info）")
         updateNotification("Connected")
         sendStateNow()
+        main.removeCallbacks(perceptionHeartbeat)
+        main.postDelayed(perceptionHeartbeat, 1_000)
         refreshRoutines()
         if (useShizukuCapture || useAccessibilityCapture) startShizukuCapture()
         if (prefs.wakeWord && !wakeEnabled && !continuous) {
