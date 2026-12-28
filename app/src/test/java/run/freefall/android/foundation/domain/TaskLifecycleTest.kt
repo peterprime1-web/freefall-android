@@ -62,6 +62,18 @@ class TaskLifecycleTest {
     }
 
     @Test
+    fun queuedTaskCanPauseAndResumeThroughRecovery() {
+        assertEquals(
+            TaskLifecycleState.PAUSED,
+            TaskLifecycle.transition(TaskLifecycleState.QUEUED, TaskLifecycleEvent.PAUSE),
+        )
+        assertEquals(
+            TaskLifecycleState.RECOVERING,
+            TaskLifecycle.transition(TaskLifecycleState.PAUSED, TaskLifecycleEvent.RESUME),
+        )
+    }
+
+    @Test
     fun verifiedCompletionCanArriveWhilePausedOrRecovering() {
         assertEquals(
             TaskLifecycleState.SUCCEEDED,
