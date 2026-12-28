@@ -60,6 +60,7 @@ import run.freefall.android.foundation.domain.AssistantMessage
 import run.freefall.android.foundation.domain.AssistantTask
 import run.freefall.android.foundation.domain.MessageRole
 import run.freefall.android.foundation.domain.TaskStatus
+import run.freefall.android.foundation.domain.TaskLifecycleEvent
 import java.util.UUID
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -134,6 +135,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private var saySeq = 0
     @Volatile private var currentUtteranceId: String? = null
     @Volatile private var activeTaskId = ""
+    @Volatile private var taskPaused = false
+    @Volatile private var taskPauseFrameSeq = 0
     @Volatile private var conversationForCurrentTurn = ""
     @Volatile private var lastResultTaskId = ""
     @Volatile private var saidInTask = false
@@ -558,6 +561,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             val wasActive = running || client != null || capture != null || overlay != null
             running = false
             stopped = true
+            taskPaused = false
             shizukuCaptureRunning = false
             shizukuCaptureThread = null
             useShizukuCapture = false
@@ -681,21 +685,55 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     // ------------------------------------------------------------ activity / overlay API
 
     /** Cancels the current planner task while keeping Primus and its session running. */
+    /** Pause task dispatch while capture and the foreground session remain active. */
+    fun pauseCurrentTask(): Boolean {
+        val taskId = activeTaskId
+        if (!running || taskId.isBlank() || taskPaused) return false
+        taskPauseFrameSeq = synchronized(frames) { frameSeq }
+        taskPaused = true
+        store.advanceTaskLifecycle(taskId, TaskLifecycleEvent.PAUSE)
+        store.recordTaskCheckpoint(taskId, "task-pause:" + System.currentTimeMillis(), "control", "Task paused by user", "paused")
+        AgentBus.log("Task paused. Primus remains connected and continues observing the screen.")
+        return true
+    }
+
+    /** Resume only after a fresh frame; stale queued commands are rejected for replanning. */
+    fun resumeCurrentTask(): Boolean {
+        val taskId = activeTaskId
+        val c = client
+        if (!running || taskId.isBlank() || !taskPaused || c == null || c.closed) return false
+        if (synchronized(frames) { frameSeq <= taskPauseFrameSeq }) {
+            AgentBus.log("Cannot resume yet: waiting for a fresh screen observation.")
+            return false
+        }
+        val pending = synchronized(queueLock) {
+            val ids = queue.map { it.cmdId }
+            queue.clear()
+            ids
+        }
+        if (pending.isNotEmpty()) {
+            c.sendResults(pending.map { CommandResult(it, false, c.now(), error = "bad_command: task paused; replan from the fresh screen before continuing") })
+            c.sendNack("user-input", pending, emptyList())
+        }
+        taskPaused = false
+        store.advanceTaskLifecycle(taskId, TaskLifecycleEvent.RESUME)
+        store.recordTaskCheckpoint(taskId, "task-resume:" + System.currentTimeMillis(), "control", "Task resumed after a fresh screen observation", "recovering")
+        AgentBus.log("Task resumed from a fresh screen observation; stale queued commands were discarded.")
+        return true
+    }
+
+    /** Cancel the planner task without stopping the foreground Primus session. */
     fun stopCurrentTask(): Boolean {
         val taskId = activeTaskId
         val c = client
         if (!running || taskId.isBlank() || c == null || c.closed) return false
         stopped = true
+        taskPaused = false
         dropPending("user-input", "bad_command: task cancelled by the user")
         c.sendTaskStop()
-        store.recordTaskCheckpoint(
-            taskId = taskId,
-            sourceKey = "user-stop:${System.currentTimeMillis()}",
-            kind = "control",
-            label = "Stop requested by user",
-            status = "requested",
-        )
-        AgentBus.log("Stop requested for task $taskId")
+        store.advanceTaskLifecycle(taskId, TaskLifecycleEvent.CANCEL)
+        store.recordTaskCheckpoint(taskId, "user-stop:" + System.currentTimeMillis(), "control", "Task cancelled by user", "cancelled")
+        AgentBus.log("Task cancellation requested for $taskId")
         return true
     }
 
@@ -1525,7 +1563,17 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         when (state) {
             "active", "queued" -> {
                 if (taskId.isNotEmpty() && taskId != activeTaskId) {
+                    val prior = activeTaskId
+                    if (prior.isNotBlank() && store.getTask(prior)?.status in setOf(TaskStatus.RUNNING, TaskStatus.QUEUED, TaskStatus.WAITING_FOR_APPROVAL)) {
+                        stopped = true
+                        dropPending("user-input", "bad_command: another task is already active")
+                        client?.sendTaskStop()
+                        AgentBus.log("Rejected overlapping task $taskId; task $prior is still active.")
+                        return
+                    }
                     activeTaskId = taskId
+                    taskPaused = false
+                    stopped = false
                     lastResultTaskId = ""
                     saidInTask = false
                     spokeErrorInTask = false
@@ -1704,6 +1752,14 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     private fun drainQueue() {
         while (true) {
+            // Task pause is separate from session pause; screen capture continues.
+            while (taskPaused && running && !shuttingDown) {
+                try { Thread.sleep(100) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
+            }
+            if (!running || shuttingDown) return
             val next: WireCommand
             synchronized(queueLock) {
                 next = queue.removeFirstOrNull() ?: run {
