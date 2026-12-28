@@ -1832,6 +1832,7 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
     private fun runCommand(cmd: WireCommand): CommandResult {
         val c = client
         val at = c?.now() ?: 0.0
+        if (taskPaused) return CommandResult(cmd.cmdId, false, at, error = "bad_command: task is paused")
         if (stopped) return CommandResult(cmd.cmdId, false, at, error = "bad_command: stopped by the user")
         if (lastFrontmostBundle != null && lastFrontmostBundle in prefs.blockedApps) {
             return CommandResult(cmd.cmdId, false, at, error = "blocked_app: this app is on the privacy blocklist")
