@@ -716,6 +716,12 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             c.sendNack("user-input", pending, emptyList())
         }
         taskPaused = false
+        synchronized(queueLock) {
+            if (!draining && queue.isNotEmpty()) {
+                draining = true
+                worker.execute { drainQueue() }
+            }
+        }
         store.advanceTaskLifecycle(taskId, TaskLifecycleEvent.RESUME)
         store.recordTaskCheckpoint(taskId, "task-resume:" + System.currentTimeMillis(), "control", "Task resumed after a fresh screen observation", "recovering")
         AgentBus.log("Task resumed from a fresh screen observation; stale queued commands were discarded.")
@@ -1655,12 +1661,21 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     override fun onCommands(cmds: List<WireCommand>) {
         if (cmds.isEmpty()) return
+        val c = client ?: return
+        val rejected = ArrayList<WireCommand>()
         synchronized(queueLock) {
-            queue.addAll(cmds)
-            if (!draining) {
+            val room = (64 - queue.size).coerceAtLeast(0)
+            queue.addAll(cmds.take(room))
+            rejected.addAll(cmds.drop(room))
+            if (!draining && !taskPaused && queue.isNotEmpty()) {
                 draining = true
                 worker.execute { drainQueue() }
             }
+        }
+        if (rejected.isNotEmpty()) {
+            c.sendResults(rejected.map { CommandResult(it.cmdId, false, c.now(), error = "bad_command: task command queue is full; planner must replan") })
+            c.sendNack("user-input", rejected.map { it.cmdId }, emptyList())
+            AgentBus.log("Rejected ${rejected.size} commands because the task queue reached its safety limit.")
         }
     }
 
@@ -1754,21 +1769,18 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
 
     private fun drainQueue() {
         while (true) {
-            // Task pause is separate from session pause; screen capture continues.
-            while (taskPaused && running && !shuttingDown) {
-                try { Thread.sleep(100) } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    return
-                }
+            if (!running || shuttingDown) {
+                synchronized(queueLock) { draining = false }
+                return
             }
-            if (!running || shuttingDown) return
-            val next: WireCommand
-            synchronized(queueLock) {
-                next = queue.removeFirstOrNull() ?: run {
+            val next = synchronized(queueLock) {
+                if (taskPaused) {
                     draining = false
-                    return
+                    null
+                } else {
+                    queue.removeFirstOrNull().also { if (it == null) draining = false }
                 }
-            }
+            } ?: return
             val c = client ?: continue
             val parsed = try {
                 Commands.parse(next.line)
