@@ -32,7 +32,7 @@ class ScreenCapture(
     private val listener: Listener,
 ) {
     interface Listener {
-        fun onFrame(jpeg: ByteArray, width: Int, height: Int, captured: Double, scale: Double)
+        fun onFrame(jpeg: ByteArray, width: Int, height: Int, captured: Double, scale: Double, changed: Boolean = true)
         fun onCaptureStopped(reason: String)
         fun onCaptureError(message: String)
     }
@@ -188,7 +188,7 @@ class ScreenCapture(
             lastHash = hash
             lastSent = captured
             val scale = captureW.toDouble() / screenW.coerceAtLeast(1)
-            listener.onFrame(out.toByteArray(), captureW, captureH, captured, scale)
+            listener.onFrame(out.toByteArray(), captureW, captureH, captured, scale, changed)
         } catch (e: Throwable) {
             listener.onCaptureError("frame conversion failed: ${e.message}")
         } finally {
