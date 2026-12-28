@@ -1440,6 +1440,32 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
                     resultSummary = note ?: previous?.resultSummary,
                 ),
             )
+            // Keep task lifecycle distinct from foreground-service state.
+            store.ensureTaskLifecycle(taskId)
+            when (status) {
+                TaskStatus.RUNNING -> {
+                    when (store.taskLifecycleState(taskId)) {
+                        run.freefall.android.foundation.domain.TaskLifecycleState.QUEUED ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.START)
+                        run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PLAN_READY)
+                        run.freefall.android.foundation.domain.TaskLifecycleState.RECOVERING ->
+                            store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.RECOVERY_SUCCEEDED)
+                        else -> Unit
+                    }
+                }
+                TaskStatus.WAITING_FOR_APPROVAL ->
+                    store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.WAIT_FOR_APPROVAL)
+                TaskStatus.SUCCEEDED ->
+                    store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.SUCCEED)
+                TaskStatus.CANCELLED ->
+                    store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.CANCEL)
+                TaskStatus.FAILED ->
+                    store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.FAIL)
+                TaskStatus.NEEDS_REVIEW ->
+                    store.advanceTaskLifecycle(taskId, run.freefall.android.foundation.domain.TaskLifecycleEvent.PROCESS_INTERRUPTED)
+                else -> Unit
+            }
             notes.forEach { raw ->
                 val checkpoint = raw.trim()
                 if (checkpoint.isNotEmpty()) {
