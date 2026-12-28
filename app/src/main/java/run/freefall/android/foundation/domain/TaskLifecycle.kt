@@ -44,6 +44,7 @@ object TaskLifecycle {
         TaskLifecycleState.QUEUED to mapOf(
             TaskLifecycleEvent.START to TaskLifecycleState.PLANNING,
             TaskLifecycleEvent.CANCEL to TaskLifecycleState.CANCELLED,
+            TaskLifecycleEvent.FAIL to TaskLifecycleState.FAILED,
             TaskLifecycleEvent.PROCESS_INTERRUPTED to TaskLifecycleState.NEEDS_REVIEW,
         ),
         TaskLifecycleState.PLANNING to mapOf(
