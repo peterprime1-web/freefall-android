@@ -97,6 +97,7 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var sessionHint: TextView
     private lateinit var voiceKeyHint: TextView
     private lateinit var taskList: LinearLayout
+    private lateinit var skillList: LinearLayout
     private var startRequested = false
     private var pendingSend = false
     private lateinit var fileAccessStatus: TextView
@@ -115,6 +116,7 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var input: EditText
     private lateinit var sendBtn: TextView
     private lateinit var embeddedCheck: CheckBox
+    private lateinit var learnSkillsCheck: CheckBox
     private lateinit var providerInput: EditText
     private lateinit var deciderInput: EditText
     private lateinit var sttInput: EditText
@@ -125,7 +127,8 @@ class MainActivity : Activity(), AgentBus.Listener {
     private lateinit var mimoInput: EditText
     private lateinit var extraEnvInput: EditText
     private lateinit var maxTurnsInput: EditText
-    private lateinit var confirmCheck: CheckBox
+    private var approvalStatusView: TextView? = null
+    private val approvalTick = object : Runnable { override fun run() { renderTemporaryApproval() } }
     private lateinit var headerStatus: TextView
     private lateinit var screens: List<View>
     private lateinit var navItems: List<LinearLayout>
@@ -218,7 +221,9 @@ class MainActivity : Activity(), AgentBus.Listener {
         updatePerms()
         refreshFileHistory()
         renderSessionHint()
+        renderTemporaryApproval()
         renderConversation()
+        renderSkills()
     }
 
     override fun onPause() {
@@ -232,6 +237,7 @@ class MainActivity : Activity(), AgentBus.Listener {
 
     private fun saveBrainSettings() {
         prefs.embeddedBrain = embeddedCheck.isChecked
+        prefs.learnSkills = learnSkillsCheck.isChecked
         prefs.provider = providerInput.text.toString()
         prefs.decider = deciderInput.text.toString()
         prefs.stt = sttInput.text.toString()
@@ -242,7 +248,6 @@ class MainActivity : Activity(), AgentBus.Listener {
         prefs.mimoKey = mimoInput.text.toString()
         prefs.extraEnv = extraEnvInput.text.toString()
         prefs.maxTurns = (maxTurnsInput.text.toString().trim().toIntOrNull() ?: 0).coerceIn(0, 9999)
-        prefs.confirmations = confirmCheck.isChecked
     }
 
     // ------------------------------------------------------------ UI shell
@@ -259,6 +264,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(d(18), d(8), d(14), d(8))
         }
+        header.addView(ImageView(this).apply { setImageResource(R.drawable.ic_logo) }, LinearLayout.LayoutParams(d(32), d(32)).apply { marginEnd = d(10) })
         header.addView(textView("Primus", 22f, TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         headerStatus = action("● Offline", CHIP, MUTED, BORDER).apply {
             setOnClickListener { toggleSession() }
@@ -432,11 +438,11 @@ class MainActivity : Activity(), AgentBus.Listener {
                 withRunningService { if (AgentBus.state.wake) it.stopWakeWord() else it.startWakeWord() }
             }
         }
-        stopBtn = action("■ Stop", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+        stopBtn = action("■ Stop task", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
             visibility = View.GONE
             setOnClickListener {
-                startService(Intent(this@MainActivity, FreefallService::class.java).setAction(FreefallService.ACTION_STOP))
-                AgentBus.log("Stopping Primus…")
+                val stopped = FreefallService.instance?.stopCurrentTask() == true
+                toast(if (stopped) "Stopping current task…" else "No active task to stop")
             }
         }
         chips.addView(continuousBtn)
@@ -729,6 +735,11 @@ class MainActivity : Activity(), AgentBus.Listener {
                 addView(maxTurnsInput)
                 embeddedCheck = checkBox("Run the brain on this phone", prefs.embeddedBrain)
                 addView(embeddedCheck, fill())
+                learnSkillsCheck = checkBox("Learn reusable skills from successful tasks", prefs.learnSkills).apply {
+                    setOnCheckedChangeListener { _, checked -> prefs.learnSkills = checked }
+                }
+                addView(learnSkillsCheck, fill())
+                addView(textView("When enabled, Primus may save a candidate after a task passes screen verification. Candidates stay disabled until you review and enable them. Applies when the next session starts.", 11f, MUTED))
                 addView(fieldLabel("Brain endpoint"))
                 urlInput = field(prefs.brainUrl, Prefs.DEFAULT_URL).apply {
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -805,15 +816,22 @@ class MainActivity : Activity(), AgentBus.Listener {
             }
             addView(consentCheck)
 
-            confirmCheck = CheckBox(this@MainActivity).apply {
-                text = "Ask me first (off: risky actions run on their own)"
-                setTextColor(TEXT)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                isChecked = prefs.confirmations
-                buttonTintList = android.content.res.ColorStateList.valueOf(ACCENT)
-                setOnCheckedChangeListener { _, checked -> prefs.confirmations = checked }
+            addView(divider())
+            addView(textView("Temporary global approval", 14f, TEXT, bold = true).apply { setPadding(0, d(12), 0, d(4)) })
+            addView(textView("Approve all assistant action-confirmation requests for a limited time. Android permissions, folder access, screen-capture consent, safety modes and protected-app restrictions still apply. The grant ends when time expires, Primus stops, or the app process restarts.", 12f, MUTED))
+            approvalStatusView = textView("", 13f, TEXT, bold = true).apply { setPadding(0, d(10), 0, d(8)) }
+            addView(approvalStatusView)
+            val approvalRow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+            for (minutes in listOf(5, 10, 15, 30, 60)) {
+                approvalRow.addView(action("${minutes}m", ACCENT_SOFT, ACCENT, BORDER).apply {
+                    setOnClickListener { TemporaryApproval.grant(minutes); renderTemporaryApproval(); AgentBus.log("Global action approval granted for $minutes minutes") }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(4) })
             }
-            addView(confirmCheck)
+            addView(approvalRow)
+            addView(action("Revoke approval now", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+                setOnClickListener { TemporaryApproval.revoke(); renderTemporaryApproval(); AgentBus.log("Global action approval revoked") }
+            }, fill(8))
+            renderTemporaryApproval()
 
             speakCheck = CheckBox(this@MainActivity).apply {
                 text = "Read replies aloud"
@@ -988,6 +1006,15 @@ class MainActivity : Activity(), AgentBus.Listener {
             }, fill())
         })
         addView(card {
+            addView(sectionTitle("Reusable skills"))
+            addView(textView("Skill learning must be enabled in Settings. Candidates are disabled until you review and enable them. To use one, say “run [skill name]” in its target app.", 12f, MUTED))
+            skillList = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            addView(skillList)
+            addView(action("Refresh skills", ACCENT_SOFT, ACCENT).apply {
+                setOnClickListener { renderSkills(); FreefallService.instance?.refreshRoutines() }
+            }, fill(8))
+        })
+        addView(card {
             addView(sectionTitle("Memory"))
             addView(textView("Facts you chose to let Primus remember.", 13f, MUTED))
             addView(action("Manage memories", ACCENT_SOFT, ACCENT).apply {
@@ -1013,6 +1040,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                 addView(logText, fill())
             }
         })
+        renderSkills()
         if (logBuffer.isEmpty()) logBuffer.append("Ready.\n")
         logText.text = logBuffer
     }
@@ -1473,6 +1501,9 @@ class MainActivity : Activity(), AgentBus.Listener {
 
         val steps = ArrayList<Pair<String, () -> Unit>>()
         if (needsApiKey()) steps += Pair("Add an AI key") { showTab(2) }
+        if (!Settings.canDrawOverlays(this)) {
+            steps += Pair("Allow display over other apps") { showTab(3) }
+        }
         if (!micGranted()) steps += Pair("Allow the microphone") {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
         }
@@ -1587,7 +1618,7 @@ class MainActivity : Activity(), AgentBus.Listener {
                             s.setTextColor(OK_GREEN)
                         }
                         PrivilegedShell.Mode.NONE -> {
-                            s.text = if (alive) "Shizuku Running（Not granted）" else "Not detected · optional"
+                            s.text = if (alive) "Shizuku running (not granted)" else "Not detected · optional"
                             s.setTextColor(MUTED)
                         }
                     }
@@ -1639,11 +1670,6 @@ class MainActivity : Activity(), AgentBus.Listener {
         prefs.driveConsent = consentCheck.isChecked
         prefs.speakReplies = speakCheck.isChecked
         saveBrainSettings()
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            startRequested = true
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
-            return
-        }
         if (mode == Mode.DRIVE && !consentCheck.isChecked) {
             pendingSend = false
             toast("Allow screen control, or pick another mode")
@@ -1988,17 +2014,157 @@ class MainActivity : Activity(), AgentBus.Listener {
                     it.status.name.lowercase().replace('_', ' ') + " · " + formatter.format(java.util.Date(it.createdAtEpochMs)) +
                         (it.summary?.takeIf { value -> value.isNotBlank() }?.let { value -> "\n" + value } ?: "")
                 }
+                val lifecycle = store.taskLifecycleState(task.id)
+                val lifecycleTimeline = store.taskLifecycleEvents(task.id).joinToString("\n") {
+                    it.fromState.name.lowercase().replace('_', ' ') + " → " +
+                        it.toState.name.lowercase().replace('_', ' ') + " · " +
+                        formatter.format(java.util.Date(it.createdAtEpochMs))
+                }
                 val details = buildString {
-                    append("Status: ").append(task.status.name.lowercase().replace('_', ' '))
+                    append("Task status: ").append(task.status.name.lowercase().replace('_', ' '))
+                    lifecycle?.let { append("\nAgent lifecycle: ").append(it.name.lowercase().replace('_', ' ')) }
                     task.resultSummary?.takeIf { it.isNotBlank() }?.let { append("\n\n").append(it) }
                     if (progress.isNotBlank()) append("\n\nProgress and actions\n").append(progress)
                     if (timeline.isNotBlank()) append("\n\nStatus history\n").append(timeline)
+                    if (lifecycleTimeline.isNotBlank()) append("\n\nAgent lifecycle\n").append(lifecycleTimeline)
                 }
+                val active = task.status in setOf(
+                    run.freefall.android.foundation.domain.TaskStatus.RUNNING,
+                    run.freefall.android.foundation.domain.TaskStatus.QUEUED,
+                    run.freefall.android.foundation.domain.TaskStatus.WAITING_FOR_APPROVAL,
+                )
                 android.app.AlertDialog.Builder(this)
                     .setTitle(task.goal)
                     .setMessage(details.ifBlank { "No execution details recorded yet." })
+                    .setNeutralButton(if (active) "Task controls" else null) { _, _ -> showTaskControls(task.id) }
                     .setPositiveButton("Close", null)
                     .show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun renderSkills() {
+        if (!::skillList.isInitialized || !::store.isInitialized) return
+        skillList.removeAllViews()
+        val skills = store.skills()
+        if (skills.isEmpty()) {
+            skillList.addView(textView("No saved skills yet. Complete a supported workflow and review its candidate here.", 13f, MUTED))
+            return
+        }
+        skills.forEach { skill ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, d(10), 0, d(10))
+            }
+            row.addView(textView(skill.name, 14f, TEXT, bold = true))
+            row.addView(textView("${skill.target} · ${if (skill.enabled) "Enabled" else "Disabled — review required"}", 12f, if (skill.enabled) OK_GREEN else WARN))
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(action("Review", CHIP, TEXT, BORDER).apply {
+                setOnClickListener { showSkillDetails(skill.id) }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(6) })
+            actions.addView(action(if (skill.enabled) "Disable" else "Review & enable", if (skill.enabled) DANGER_SOFT else ACCENT_SOFT, if (skill.enabled) DANGER else ACCENT).apply {
+                setOnClickListener {
+                    if (skill.enabled) {
+                        store.setSkillEnabled(skill.id, false)
+                        FreefallService.instance?.refreshRoutines()
+                        renderSkills()
+                    } else {
+                        showSkillDetails(skill.id)
+                    }
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(6) })
+            actions.addView(action("Delete", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+                setOnClickListener {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Delete saved skill?")
+                        .setMessage("This removes the reusable workflow from this device. It does not affect task history.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ ->
+                            store.deleteSkill(skill.id)
+                            FreefallService.instance?.refreshRoutines()
+                            renderSkills()
+                        }.show()
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(actions)
+            skillList.addView(row)
+            skillList.addView(divider())
+        }
+    }
+
+    private fun showSkillDetails(id: String) {
+        val skill = store.skills().firstOrNull { it.id == id } ?: return
+        val steps = runCatching { org.json.JSONObject(skill.planJson).getJSONArray("steps") }.getOrNull()
+        val stepText = if (steps == null) "No readable steps." else buildString {
+            for (i in 0 until steps.length()) {
+                val step = steps.optJSONObject(i) ?: continue
+                append(i + 1).append(". ").append(step.optString("action"))
+                step.optString("role").takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                step.optString("label").takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                append("\n")
+            }
+        }
+        val details = "Original goal: ${skill.request}\nTarget app: ${skill.target}\n\nRecorded semantic steps:\n$stepText\nThis skill is only a shortcut candidate. Primus re-resolves each target on the current screen and runs every action through the normal safety and approval checks."
+        android.app.AlertDialog.Builder(this)
+            .setTitle(skill.name)
+            .setMessage(details)
+            .setPositiveButton(if (skill.enabled) "Disable" else "Enable") { _, _ ->
+                store.setSkillEnabled(skill.id, !skill.enabled)
+                FreefallService.instance?.refreshRoutines()
+                renderSkills()
+            }
+            .setNeutralButton("Rename") { _, _ ->
+                val field = EditText(this).apply { setText(skill.name); inputType = InputType.TYPE_CLASS_TEXT }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Rename skill")
+                    .setView(field)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Save") { _, _ ->
+                        store.updateSkillName(skill.id, field.text.toString())
+                        FreefallService.instance?.refreshRoutines()
+                        renderSkills()
+                    }.show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showTaskControls(taskId: String) {
+        val task = store.getTask(taskId) ?: return
+        val state = store.taskLifecycleState(taskId)
+        val options = when (state) {
+            run.freefall.android.foundation.domain.TaskLifecycleState.PAUSED ->
+                arrayOf("Resume after fresh screen observation", "Cancel task")
+            run.freefall.android.foundation.domain.TaskLifecycleState.RUNNING,
+            run.freefall.android.foundation.domain.TaskLifecycleState.QUEUED,
+            run.freefall.android.foundation.domain.TaskLifecycleState.PLANNING,
+            run.freefall.android.foundation.domain.TaskLifecycleState.WAITING_FOR_APPROVAL ->
+                arrayOf("Pause task", "Cancel task")
+            else -> arrayOf("Close")
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Task controls")
+            .setItems(options) { _, which ->
+                when (options[which]) {
+                    "Pause task" -> {
+                        if (FreefallService.instance?.pauseCurrentTask() != true) toast("No active task could be paused.")
+                    }
+                    "Resume after fresh screen observation" -> {
+                        if (FreefallService.instance?.resumeCurrentTask() != true) toast("Waiting for a fresh screen observation before resuming.")
+                    }
+                    "Cancel task" -> {
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Cancel task?")
+                            .setMessage("This stops the current task, not the Primus session.")
+                            .setNegativeButton("Keep running", null)
+                            .setPositiveButton("Cancel task") { _, _ ->
+                                if (FreefallService.instance?.stopCurrentTask() != true) toast("No active task could be cancelled.")
+                                renderTaskHistory()
+                            }.show()
+                    }
+                }
+                renderTaskHistory()
             }
             .setNegativeButton("Close", null)
             .show()
@@ -2021,11 +2187,55 @@ class MainActivity : Activity(), AgentBus.Listener {
                 isFocusable = true
                 foreground = ripple()
                 addView(textView(task.goal, 14f, TEXT, bold = true))
-                addView(textView("$status  ·  tap for details", 13f, MUTED))
+                val lifecycle = store.taskLifecycleState(task.id)
+                addView(textView(
+                    "$status" + (lifecycle?.let { " · " + it.name.lowercase().replace('_', ' ') } ?: "") + "  ·  tap for details",
+                    13f, MUTED,
+                ))
+                if (task.status in setOf(
+                    run.freefall.android.foundation.domain.TaskStatus.RUNNING,
+                    run.freefall.android.foundation.domain.TaskStatus.QUEUED,
+                    run.freefall.android.foundation.domain.TaskStatus.WAITING_FOR_APPROVAL,
+                )) {
+                    val controls = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                    val paused = lifecycle == run.freefall.android.foundation.domain.TaskLifecycleState.PAUSED
+                    controls.addView(action(if (paused) "Resume" else "Pause", CHIP, TEXT, BORDER).apply {
+                        setOnClickListener {
+                            val service = FreefallService.instance
+                            val ok = if (paused) service?.resumeCurrentTask() == true else service?.pauseCurrentTask() == true
+                            if (!ok) toast(if (paused) "A fresh screen observation is required before resuming." else "No active task can be paused.")
+                            renderTaskHistory()
+                        }
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = d(8) })
+                    controls.addView(action("Cancel", DANGER_SOFT, DANGER, DANGER_STROKE).apply {
+                        setOnClickListener {
+                            android.app.AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Cancel this task?")
+                                .setMessage("Primus will stop this task but keep the assistant session running.")
+                                .setNegativeButton("Keep running", null)
+                                .setPositiveButton("Cancel task") { _, _ ->
+                                    if (FreefallService.instance?.stopCurrentTask() != true) toast("No active task could be cancelled.")
+                                    renderTaskHistory()
+                                }.show()
+                        }
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(controls)
+                }
                 setOnClickListener { showTaskHistory() }
             })
             taskList.addView(divider())
         }
+    }
+
+    private fun renderTemporaryApproval() {
+        val view = approvalStatusView ?: return
+        val remaining = TemporaryApproval.remainingMs()
+        view.text = if (remaining > 0L) {
+            val seconds = (remaining / 1000L).toInt()
+            "Global approval active · %02d:%02d remaining".format(java.util.Locale.US, seconds / 60, seconds % 60)
+        } else "Global approval inactive · individual confirmation required"
+        view.removeCallbacks(approvalTick)
+        if (remaining > 0L) view.postDelayed(approvalTick, 1000L)
     }
 
     private fun renderSessionHint() {
@@ -2089,7 +2299,8 @@ class MainActivity : Activity(), AgentBus.Listener {
         logBuffer.append(line).append('\n')
         if (logBuffer.length > 9000) logBuffer.delete(0, logBuffer.length - 6500)
         logText.text = logBuffer
-        if (line.contains("说：") || line == "Voice transcript saved to conversation") renderConversation()
-        if (line.contains("任务 ") || line.contains("Stop requested for task")) renderTaskHistory()
+        if (line.contains("Said: ") || line == "Voice transcript saved to conversation") renderConversation()
+        if (line.contains("Task ") || line.contains("Stop requested for task")) renderTaskHistory()
+        if (line.contains("reusable skill")) renderSkills()
     }
 }

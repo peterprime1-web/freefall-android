@@ -2099,7 +2099,7 @@ class Brain:
             if moved and same_click:
                 if self._same_click_streak >= 4:
                     result.status = "stuck"
-                    result.error = "同一位置连续点击多轮但屏幕仍在变化（如相机预览），已停止"
+                    result.error = "Stopped: the same spot was tapped several times without finishing"
                     return True
                 if self._same_click_streak == 2:
                     self.feedback.append(
@@ -2114,7 +2114,7 @@ class Brain:
                 self._no_change_turns += 1
                 if self._no_change_turns >= 5:
                     result.status = "stuck"
-                    result.error = "连续 5 轮操作都没有让屏幕发生变化，已停止（避免重复执行相同命令）"
+                    result.error = "Stopped: five actions in a row did not change the screen"
                     return True
                 if self._no_change_turns == 1:
                     self.feedback.append(

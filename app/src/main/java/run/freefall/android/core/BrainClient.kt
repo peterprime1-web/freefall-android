@@ -76,6 +76,7 @@ interface BrainListener {
     fun onSay(text: String) {}
     fun onTranscript(text: String) {}
     fun onTask(taskId: String, state: String, title: String, notes: List<String>) {}
+    fun onRoutineCandidate(taskId: String, plan: JSONObject) {}
     fun onCommands(cmds: List<WireCommand>) {}
     fun onFileRequest(requestId: String, request: JSONObject) {}
     fun onFileCancel(requestId: String) {}
@@ -228,6 +229,13 @@ class BrainClient(
     /** Explicitly cancel the active planner task without closing the session. */
     fun sendTaskStop() = sendRaw("task.stop", JSONObject())
 
+    /** Replace the session-local reusable routine catalog. */
+    fun sendRoutines(routines: List<JSONObject>) {
+        sendRaw("routines.set", JSONObject().put("routines", JSONArray().apply {
+            routines.take(32).forEach { put(it) }
+        }))
+    }
+
     fun sendFrame(seq: Int, jpeg: ByteArray, width: Int, height: Int, captured: Double, scale: Double) {
         val ts = now()
         sendBinary(Media.pack(Media.KIND_SCREEN_FRAME, ts, seq, jpeg))
@@ -319,11 +327,13 @@ class BrainClient(
         consent: Boolean = driveConsent,
         axFocusRole: String? = null,
         axFocusTitle: String? = null,
+        perception: JSONObject? = null,
     ) {
         val data = JSONObject()
             .put("held", JSONArray(held))
             .put("pointer", JSONObject().put("x", pointerX).put("y", pointerY))
             .put("drive_consent", consent)
+        if (perception != null) data.put("perception", perception)
         if (frontmostApp != null) data.put("frontmost_app", frontmostApp) else data.put("frontmost_app", JSONObject.NULL)
         if (frontmostBundle != null) data.put("frontmost_bundle", frontmostBundle)
         if (axFocusRole != null) {
@@ -364,7 +374,7 @@ class BrainClient(
                 closed = true
                 closing = true
                 runCatching { ws?.close(1008, "owner proof mismatch") }
-                listener.onFailure("brain 未通过 owner 校验（不是本应用启动的 brain，或 token 不一致）")
+                listener.onFailure("Brain failed the owner check (not started by this app)")
                 return
             }
             verified = true
@@ -391,7 +401,9 @@ class BrainClient(
                 val a = d.optJSONArray("notes")
                 if (a != null) for (i in 0 until a.length()) notes.add(a.optString(i))
                 else d.optStringOrNull("notes")?.let { notes.add(it) }
-                listener.onTask(d.opt("task_id")?.toString() ?: "", d.optString("state", ""), d.optString("title", ""), notes)
+                val taskId = d.opt("task_id")?.toString() ?: ""
+                listener.onTask(taskId, d.optString("state", ""), d.optString("title", ""), notes)
+                d.optJSONObject("routine")?.let { listener.onRoutineCandidate(taskId, it) }
             }
             "file.request" -> listener.onFileRequest(d.optString("request_id"), d)
             "file.cancel" -> listener.onFileCancel(d.optString("request_id"))

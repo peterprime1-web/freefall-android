@@ -39,6 +39,7 @@ class AndroidNative(private val context: Context) {
         "sms", "mms", "messages", "messaging", "短信", "信息", "消息", "訊息" ->
             listOf("mms", "messaging", "sms", "message")
         "wechat", "weixin", "微信" -> listOf("tencent.mm")
+        "whatsapp", "whats app" -> listOf("com.whatsapp")
         "contacts", "联系人", "聯絡人", "通讯录", "通訊錄" -> listOf("contacts", "dialer")
         else -> null
     }
@@ -239,7 +240,7 @@ class AndroidNative(private val context: Context) {
     @Throws(BadOpen::class)
     fun sendSms(number: String, text: String): JSONObject {
         if (context.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
-            throw BadOpen("SEND_SMS permission is not granted; grant 短信 in the Primus app's 权限 page")
+            throw BadOpen("SEND_SMS permission is not granted; grant SMS on Primus's Safety tab")
         }
         try {
             @Suppress("DEPRECATION")
@@ -308,7 +309,7 @@ class AndroidNative(private val context: Context) {
     @Throws(BadOpen::class)
     fun setBrightness(value: String): JSONObject {
         if (!Settings.System.canWrite(context)) {
-            throw BadOpen("WRITE_SETTINGS is not granted; enable 修改系统设置 for Primus in the 权限 page")
+            throw BadOpen("WRITE_SETTINGS is not granted; enable Modify system settings on Primus's Safety tab")
         }
         val cur = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
         val target = when (value) {

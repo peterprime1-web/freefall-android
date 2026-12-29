@@ -369,11 +369,11 @@ class FreefallAccessibilityService : AccessibilityService() {
         if (node != null) {
             if (writeNodeText(node, text, focused = true)) return true
             if (commitViaInputConnection(text)) {
-                AgentBus.log("输入：无障碍写入失败，改用无障碍输入法通道(InputConnection)输入")
+                AgentBus.log("Typing: direct write failed, using the input connection")
                 return true
             }
             if (PrivilegedShell.inputText(text)) {
-                AgentBus.log("输入：无障碍写入失败，改用 ${PrivilegedShell.mode()} 的 input text")
+                AgentBus.log("Typing: direct write failed, using ${PrivilegedShell.mode()} input")
                 return true
             }
             if (typeViaImeKeys(text)) return true
@@ -388,7 +388,7 @@ class FreefallAccessibilityService : AccessibilityService() {
                 cand.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                 cand.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             } catch (_: Throwable) { false }
-            AgentBus.log("输入：尝试聚焦输入候选（${cls ?: "?"}，action=$focusedNow）")
+            AgentBus.log("Typing: trying to focus a text box (${cls ?: "?"}, action=$focusedNow)")
             val ready = waitForEditable(500)
             if (ready != null) {
                 if (writeNodeText(ready, text, focused = true)) return true
@@ -399,7 +399,7 @@ class FreefallAccessibilityService : AccessibilityService() {
             if (typeViaImeKeys(text)) return true
         }
         if (commitViaInputConnection(text)) {
-            AgentBus.log("输入：无障碍无节点，已通过无障碍输入法通道(InputConnection)输入")
+            AgentBus.log("Typing: no text box found, used the input connection")
             return true
         }
         if (typeViaImeKeys(text)) return true
@@ -407,7 +407,7 @@ class FreefallAccessibilityService : AccessibilityService() {
         if (priv == PrivilegedShell.Mode.SHIZUKU) {
             PrivilegedShell.waitForShizukuService(1200)
             if (PrivilegedShell.inputText(text)) {
-                AgentBus.log("输入：无障碍无节点，已用 SHIZUKU UserService(UiAutomation) 输入")
+                AgentBus.log("Typing: no text box found, used Shizuku")
                 return true
             }
         }
@@ -416,17 +416,17 @@ class FreefallAccessibilityService : AccessibilityService() {
             // when neither accessibility nor uiautomator exposes its node.
             val imeUp = try { windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } } catch (_: Throwable) { false }
             if (priv != PrivilegedShell.Mode.SHIZUKU && imeUp && PrivilegedShell.inputText(text)) {
-                AgentBus.log("输入：无障碍无节点，输入法已弹出，改用 $priv 的 input text")
+                AgentBus.log("Typing: keyboard is open, using $priv input")
                 return true
             }
             if (priv == PrivilegedShell.Mode.ROOT && PrivilegedShell.typeTextViaUi(text)) {
-                AgentBus.log("输入：无障碍找不到可编辑节点，已用 ROOT + uiautomator/input 输入")
+                AgentBus.log("Typing: no text box found, used root input")
                 return true
             }
         }
         AgentBus.log(
-            "输入失败：未找到可编辑输入框（窗口数=${windowRoots().size}，候选=${candidates.size}，窗口=${describeWindows()}，" +
-                "特权=$priv）",
+            "Typing failed: no text box found (windows=${windowRoots().size}, candidates=${candidates.size}, ${describeWindows()}, " +
+                "privileged=$priv)",
         )
         return false
     }
@@ -507,22 +507,22 @@ class FreefallAccessibilityService : AccessibilityService() {
             val s = ch.toString()
             val key = keys[s] ?: keys[s.lowercase()] ?: keys[s.uppercase()]
             if (key == null) {
-                if (typed > 0) AgentBus.log("输入：屏幕键盘完成 $typed/${text.length} 个字符")
+                if (typed > 0) AgentBus.log("Typing: on-screen keyboard typed $typed/${text.length} characters")
                 return false
             }
             val ok = try { key.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Throwable) { false }
             if (!ok) {
-                if (typed > 0) AgentBus.log("输入：屏幕键盘完成 $typed/${text.length} 个字符")
+                if (typed > 0) AgentBus.log("Typing: on-screen keyboard typed $typed/${text.length} characters")
                 return false
             }
             typed++
             try { Thread.sleep(60) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
         }
         if (typed == text.length) {
-            AgentBus.log("输入：已通过屏幕键盘输入 $typed 个字符")
+            AgentBus.log("Typing: typed $typed characters with the on-screen keyboard")
             return true
         }
-        AgentBus.log("输入：屏幕键盘按键匹配失败（已输入 $typed/${text.length}，识别按键=${keys.size}）")
+        AgentBus.log("Typing: could not match keyboard keys (typed $typed/${text.length}, keys=${keys.size})")
         return false
     }
 
@@ -662,15 +662,15 @@ class FreefallAccessibilityService : AccessibilityService() {
     fun gestureTap(x: Float, y: Float, count: Int = 1, durationMs: Long = 45): Boolean {
         if (imeCovers(x, y)) {
             if (clickUnderlyingIme(x, y)) {
-                AgentBus.log("命令：点击落在输入法区域，已改为点击被遮挡控件 (${x.toInt()},${y.toInt()})")
+                AgentBus.log("Tap was behind the keyboard, tapped the covered control (${x.toInt()},${y.toInt()})")
                 return true
             }
             if (ShizukuUserService.ready && ShizukuUserService.clickAt(x.toInt(), y.toInt())) {
-                AgentBus.log("命令：点击落在输入法区域，已用 Shizuku 点击被遮挡控件 (${x.toInt()},${y.toInt()})")
+                AgentBus.log("Tap was behind the keyboard, tapped it with Shizuku (${x.toInt()},${y.toInt()})")
                 return true
             }
             // Last resort: close the IME and tap the same point on the app.
-            AgentBus.log("命令：点击落在输入法区域且未找到被遮挡控件，先收起输入法再点 (${x.toInt()},${y.toInt()})")
+            AgentBus.log("Tap was behind the keyboard, closing it first (${x.toInt()},${y.toInt()})")
             globalAction("back")
             Thread.sleep(280)
         }
@@ -788,8 +788,13 @@ class FreefallAccessibilityService : AccessibilityService() {
             var cur = node
             var clicked = false
             while (cur != null && !clicked) {
-                if (cur.isEditable) throw AxFail("background_focus", "focusing a text field would steal the foreground; use Drive mode")
-                if (cur.isClickable || cur.isCheckable) {
+                // The target app is already in front on Android, so focusing its text box is safe.
+                if (cur.isEditable) {
+                    val focused = try { cur.performAction(AccessibilityNodeInfo.ACTION_FOCUS) } catch (_: Throwable) { false }
+                    val tapped = try { cur.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Throwable) { false }
+                    clicked = focused || tapped
+                }
+                if (!clicked && (cur.isClickable || cur.isCheckable)) {
                     if (!cur.isEnabled) throw AxFail("element_disabled", "element is disabled")
                     clicked = try { cur.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Throwable) { false }
                 }
@@ -828,6 +833,7 @@ class FreefallAccessibilityService : AccessibilityService() {
         "sms", "mms", "messages", "messaging", "短信", "信息", "消息", "訊息" ->
             listOf("mms", "messaging", "sms", "message")
         "wechat", "weixin", "微信" -> listOf("tencent.mm")
+        "whatsapp", "whats app" -> listOf("com.whatsapp")
         "contacts", "联系人", "聯絡人", "通讯录", "通訊錄" -> listOf("contacts", "dialer")
         else -> null
     }
@@ -1028,7 +1034,7 @@ class FreefallAccessibilityService : AccessibilityService() {
     @Throws(BadOpen::class)
     fun sendSms(number: String, text: String): JSONObject {
         if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
-            throw BadOpen("SEND_SMS permission is not granted; grant 短信 in the Primus app's 权限 page")
+            throw BadOpen("SEND_SMS permission is not granted; grant SMS on Primus's Safety tab")
         }
         try {
             @Suppress("DEPRECATION")
@@ -1097,7 +1103,7 @@ class FreefallAccessibilityService : AccessibilityService() {
     @Throws(BadOpen::class)
     fun setBrightness(value: String): JSONObject {
         if (!Settings.System.canWrite(this)) {
-            throw BadOpen("WRITE_SETTINGS is not granted; enable 修改系统设置 for Primus in the 权限 page")
+            throw BadOpen("WRITE_SETTINGS is not granted; enable Modify system settings on Primus's Safety tab")
         }
         val cur = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
         val target = when (value) {
