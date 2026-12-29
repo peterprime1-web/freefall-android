@@ -374,7 +374,14 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
         // getMediaProjection(); do this first, before anything else can fail.
         createChannel()
         val notif = buildNotification("Connecting…")
-        val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+        // Claim mediaProjection only when the user granted screen recording: Android 14
+        // refuses it otherwise, e.g. when capturing through Accessibility or Shizuku.
+        val captureType = when {
+            data != null && resultCode == Activity.RESULT_OK -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            else -> 0
+        }
+        val types = captureType or
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             } else {
@@ -384,6 +391,8 @@ class FreefallService : Service(), BrainListener, ScreenCapture.Listener, Freefa
             startForeground(NOTIF_ID, notif, types)
         } catch (t: Throwable) {
             AgentBus.log("Could not start in the background: ${t.message ?: t.javaClass.simpleName}")
+            // Show it on screen too, not only in the technical log.
+            AgentBus.update { it.copy(error = "Android blocked Primus from starting. See Activity → Technical log.") }
             stopSelf()
             return
         }
