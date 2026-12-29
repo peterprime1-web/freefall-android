@@ -28,3 +28,6 @@ shot("1-chat")
 for i, tab in enumerate(["Files", "Settings", "Safety", "Activity"], 2):
     if tap(tab + " tab"):
         shot(f"{i}-{tab.lower()}")
+adb("shell", "am", "start", "-a", "android.settings.APPLICATION_DETAILS_SETTINGS", "-d", "package:run.freefall.android")
+time.sleep(4)
+shot("6-appinfo")
