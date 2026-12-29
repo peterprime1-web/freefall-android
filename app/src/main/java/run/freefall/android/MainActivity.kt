@@ -1700,6 +1700,13 @@ class MainActivity : Activity(), AgentBus.Listener {
     }
 
     private fun showScreenCaptureDisclosure(onContinue: () -> Unit) {
+        // Ask once. Ask again only if screen content would go to a different AI service or brain.
+        val destination = prefs.provider + "|" + prefs.brainUrl
+        val consentStore = getSharedPreferences("screen_disclosure", MODE_PRIVATE)
+        if (consentStore.getString("accepted_for", null) == destination) {
+            onContinue()
+            return
+        }
         android.app.AlertDialog.Builder(this)
             .setTitle("Allow Primus to inspect your screen?")
             .setMessage(
@@ -1708,7 +1715,10 @@ class MainActivity : Activity(), AgentBus.Listener {
             )
             .setNegativeButton("Cancel") { _, _ -> pendingSend = false }
             .setOnCancelListener { pendingSend = false }
-            .setPositiveButton("Continue") { _, _ -> onContinue() }
+            .setPositiveButton("Continue") { _, _ ->
+                consentStore.edit().putString("accepted_for", destination).apply()
+                onContinue()
+            }
             .show()
     }
 
