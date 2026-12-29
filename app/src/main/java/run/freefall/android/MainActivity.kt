@@ -264,6 +264,7 @@ class MainActivity : Activity(), AgentBus.Listener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(d(18), d(8), d(14), d(8))
         }
+        header.addView(ImageView(this).apply { setImageResource(R.drawable.ic_logo) }, LinearLayout.LayoutParams(d(32), d(32)).apply { marginEnd = d(10) })
         header.addView(textView("Primus", 22f, TEXT, bold = true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         headerStatus = action("● Offline", CHIP, MUTED, BORDER).apply {
             setOnClickListener { toggleSession() }
